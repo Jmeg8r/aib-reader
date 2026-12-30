@@ -1,9 +1,9 @@
 ---
 change: 2026-12-30-skip-processed
-status: draft
+status: accepted
 track: T1
 author: james
-accepted_by:
+accepted_by: claude
 linear: ASTGL-219
 source: conversation
 build: not-started
