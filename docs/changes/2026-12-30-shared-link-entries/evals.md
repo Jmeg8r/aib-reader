@@ -1,7 +1,7 @@
 ---
 change: 2026-12-30-shared-link-entries
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-30, in conversation ("Accept the evals")
 risk: medium
 note: written 2026-12-30 before any code or test on this branch; rows map to the Proof section of plan.md; E6 is pinned to 3c6f733
 ---
