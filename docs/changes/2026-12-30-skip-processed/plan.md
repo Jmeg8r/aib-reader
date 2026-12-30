@@ -45,4 +45,5 @@ default, both entry points, tests before code, lint and the whole suite.
   drop new stories.
 
 ## Deviations
-None yet.
+- `evals.md` was reopened once to add a missing `-q` to E8, before any code commit.
+- Both halves were rehearsed in a scratch clone first, so every row had passed once.

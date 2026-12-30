@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: ASTGL-219
 source: conversation
-build: not-started
+build: done
 chatprd:
 chatprd_pushed_at:
 chatprd_pushed_sha256:
