@@ -1,9 +1,9 @@
 ---
 change: 2026-12-30-gate-kit-sync
-status: draft
+status: accepted
 track: T3
 intent: ./intent.md
-accepted_by:
+accepted_by: claude
 linear: ASTGL-213
 skills_in_force: []
 chatprd:
