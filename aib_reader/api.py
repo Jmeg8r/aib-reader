@@ -16,18 +16,21 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from aib_reader._logging import get_logger
-from aib_reader._time import now_utc
+from aib_reader._time import now_utc, to_utc
 from aib_reader.config import Config, load_config
-from aib_reader.dedup import is_same_story
+from aib_reader.dedup import is_same_story, is_same_title
 from aib_reader.fetcher import FetchResult, HttpxFetcher
 from aib_reader.models import Feed, Item
 from aib_reader.store.sqlite import SqliteStore
 
 log = get_logger(__name__)
 
-# WHAT: how far back fuzzy "same story" dedup looks. WHY: fuzzy match is
-# exact-duplicate suppression within a short window, NOT topic clustering.
+# WHAT: how far back title dedup looks in the store. WHY: it is there to hide repeats of
+# recent items, NOT to cluster topics.
 _FUZZY_WINDOW_DAYS = 3
+
+# WHY: the same title later than this can be the next edition of a recurring post.
+_SAME_FEED_REPEAT_HOURS = 12
 
 
 @dataclass
@@ -65,24 +68,47 @@ def _flood_cap(items: list[Item], *, is_first_fetch: bool, horizon_days: int) ->
     return capped
 
 
+def _is_repeat(item: Item, earlier: Item) -> bool:
+    """True when ``item`` repeats ``earlier``. Within one feed, similar titles are usually
+    different entries of a series, so only the same title dated close in time counts.
+    ``published_at`` is not always the publish date (see ``_parse_entry_date``). Two
+    entries of one feed never match when it is empty for either."""
+    if item.feed_id != earlier.feed_id:
+        return is_same_story(item.title, earlier.title)
+    if not is_same_title(item.title, earlier.title):
+        return False
+    if item.published_at is None or earlier.published_at is None:
+        return False
+    gap = abs(to_utc(item.published_at) - to_utc(earlier.published_at))
+    return gap <= timedelta(hours=_SAME_FEED_REPEAT_HOURS)
+
+
 def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
-    """Insert items, applying exact (id-collision) and fuzzy (same-story) dedup.
-    Returns the count of genuinely new survivor rows."""
+    """Insert items, applying exact (id-collision) and title (``_is_repeat``) dedup.
+    Returns the count of genuinely new survivor rows.
+
+    Titles are compared with a pool of survivors, and the first match wins. The pool starts
+    with stored ones, as ``recent_items_for_feed_categories`` picks them: from feeds sharing
+    a category with this one, back to ``_FUZZY_WINDOW_DAYS`` ago, up to its limit. Each
+    survivor added by this call then joins the pool, even if the feed has no category or
+    the item is older than that."""
     new_count = 0
     since = now_utc() - timedelta(days=_FUZZY_WINDOW_DAYS)
-    # Candidate survivors in the same categories for fuzzy comparison.
     candidates = store.recent_items_for_feed_categories(feed.categories, since=since)
     for item in items:
         if store.item_exists(item.id):
             continue  # exact duplicate (same canonical_url/guid/content)
-        # Fuzzy: same story under a different URL within the window + categories.
-        survivor = next((c for c in candidates if is_same_story(item.title, c.title)), None)
+        survivor = next((c for c in candidates if _is_repeat(item, c)), None)
         store.add_item(item)
         if survivor is not None:
             store.assign_survivor(item.id, survivor.id)
+            log.info(
+                "dedup: hid %r (%s) behind %r (%s)",
+                item.title, item.id, survivor.title, survivor.id,
+            )
         else:
             new_count += 1
-            candidates.append(item)  # so later items in this batch dedup against it
+            candidates.append(item)  # so later items in this call dedup against it
     return new_count
 
 

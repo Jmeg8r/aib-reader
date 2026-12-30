@@ -5,6 +5,7 @@ store -> record health. No real requests are made."""
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -15,9 +16,10 @@ import aib_reader._time as time_mod
 import aib_reader.api as api_mod
 import aib_reader.fetcher as fetcher_mod
 import aib_reader.store.sqlite as sqlite_mod
-from aib_reader.api import _flood_cap, poll_feeds
+from aib_reader.api import _flood_cap, _store_with_dedup, poll_feeds
 from aib_reader.fetcher import HttpxFetcher
-from aib_reader.models import Item
+from aib_reader.models import Feed, Item
+from aib_reader.store.sqlite import SqliteStore
 
 FIXTURES = Path(__file__).parent / "fixtures" / "feeds"
 NOW = datetime(2026, 6, 3, 12, 0, tzinfo=timezone.utc)
@@ -220,3 +222,149 @@ def test_flood_cap_drops_old_on_first_fetch():
 def test_flood_cap_noop_after_first_fetch():
     items = [_it("ancient", NOW - timedelta(days=400))]
     assert _flood_cap(items, is_first_fetch=False, horizon_days=14) == items
+
+
+# --- which items count as repeats --------------------------------------------
+
+
+def _visible(tmp_path: Path, *entries: tuple[str, str, timedelta | None]) -> list[str]:
+    """Store (feed id, title, age) entries one batch at a time and return the ids of
+    the visible ones, named i0, i1, ... in the order given. No age: no date from the feed."""
+    store = SqliteStore(tmp_path / "dedup.db")
+    store.init_schema()
+    feeds = {
+        fid: Feed(id=fid, url=f"https://{fid}.example.com/rss", categories=["News"])
+        for fid in {e[0] for e in entries}
+    }
+    store.upsert_feeds(list(feeds.values()))
+    for n, (fid, title, age) in enumerate(entries):
+        published = None if age is None else NOW - age
+        item = Item(id=f"i{n}", feed_id=fid, title=title, published_at=published, fetched_at=NOW)
+        _store_with_dedup(store, feeds[fid], [item])
+    return sorted(it.id for it in store.recent_items(since=NOW - timedelta(days=3), limit=50))
+
+
+def test_same_feed_similar_titles_all_stay_visible(tmp_path: Path):
+    ending = "Products Could Allow for Arbitrary Code Execution"
+    hour = timedelta(hours=1)
+    assert _visible(
+        tmp_path,
+        ("f1", f"Multiple Vulnerabilities in Fortinet {ending}", hour),
+        ("f1", f"Multiple Vulnerabilities in SAP {ending}", hour),
+        ("f1", f"Multiple Vulnerabilities in Mozilla {ending}", hour),
+    ) == ["i0", "i1", "i2"]
+
+
+def test_same_feed_repeat_hidden_at_12_hours(tmp_path: Path):
+    assert _visible(
+        tmp_path, ("f1", "Further reading", timedelta(hours=12)), ("f1", "Further reading", timedelta(0))
+    ) == ["i0"]
+
+
+def test_same_feed_repeat_visible_past_12_hours(tmp_path: Path):
+    assert _visible(
+        tmp_path,
+        ("f1", "Further reading", timedelta(hours=12, minutes=1)),
+        ("f1", "Further reading", timedelta(0)),
+    ) == ["i0", "i1"]
+
+
+def _survivors_of_one_batch(tmp_path: Path, categories: list[str], ages: list[int]) -> list[str]:
+    """Store same-titled items of one feed, aged in hours, in a single call. Return the id
+    of the item each one points at: its own id when it is visible."""
+    store = SqliteStore(tmp_path / "dedup.db")
+    store.init_schema()
+    feed = Feed(id="f1", url="https://f1.example.com/rss", categories=categories)
+    store.upsert_feeds([feed])
+    batch = [
+        Item(id=f"i{n}", feed_id="f1", title="Further reading", published_at=NOW - timedelta(hours=h), fetched_at=NOW)
+        for n, h in enumerate(ages)
+    ]
+    _store_with_dedup(store, feed, batch)
+    rows = store.connect().execute("SELECT canonical_item_id FROM items ORDER BY id")
+    return [r[0] for r in rows]
+
+
+def test_hidden_item_in_a_batch_does_not_hide_the_next_one(tmp_path: Path):
+    """i2 is 12 hours from i1 but 24 from i0. i1 is hidden, so it cannot hide i2."""
+    assert _survivors_of_one_batch(tmp_path, ["News"], [0, 12, 24]) == ["i0", "i0", "i2"]
+
+
+@pytest.mark.parametrize("categories,ages", [([], [1, 2]), (["News"], [144, 145])])
+def test_batch_repeat_is_hidden_without_a_category_or_when_old(
+    tmp_path: Path, categories: list[str], ages: list[int]
+):
+    assert _survivors_of_one_batch(tmp_path, categories, ages) == ["i0", "i0"]
+
+
+def test_cross_feed_repeat_still_hidden(tmp_path: Path):
+    title = "Burnham and Macron to meet as Bayeux Tapestry unveiled"
+    assert _visible(
+        tmp_path,
+        ("f1", title.replace("Burnham", "Andy Burnham"), timedelta(hours=30)),
+        ("f2", title, timedelta(0)),
+    ) == ["i0"]
+
+
+@pytest.mark.parametrize("ages", [(None, None), (timedelta(0), None), (None, timedelta(0))])
+def test_same_feed_repeat_needs_both_feed_dates(tmp_path: Path, ages: tuple[timedelta | None, timedelta | None]):
+    # Every entry in one response shares a fetch time, so it says nothing about closeness.
+    entries = [("f1", "Further reading", age) for age in ages]
+    assert _visible(tmp_path, *entries) == ["i0", "i1"]
+
+
+def test_same_feed_sharp_s_and_double_s_stay_distinct(tmp_path: Path):
+    hour = timedelta(hours=1)
+    assert _visible(tmp_path, ("f1", "Neue Maße", hour), ("f1", "Neue Masse", hour)) == ["i0", "i1"]
+
+
+def test_same_feed_repeat_accepts_naive_and_aware_dates():
+    aware = Item(id="a", feed_id="f1", title="Further reading", published_at=NOW)
+    naive = aware.model_copy(update={"id": "b", "published_at": NOW.replace(tzinfo=None)})
+    assert api_mod._is_repeat(naive, aware)
+
+
+def test_same_feed_blank_titles_never_match():
+    blank = Item(id="a", feed_id="f1", title="  ", published_at=NOW)
+    assert not api_mod._is_repeat(blank.model_copy(update={"id": "b", "title": "\t"}), blank)
+
+
+def test_hiding_an_item_is_logged_with_both_titles(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+):
+    # The package logger does not propagate, so pytest sees its records only if it does here.
+    monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
+    with caplog.at_level("INFO", logger="aib_reader.api"):
+        _visible(tmp_path, ("f1", "Rust 1.100", timedelta(0)), ("f2", "RUST 1.100", timedelta(0)))
+    assert any("Rust 1.100" in m and "RUST 1.100" in m for m in caplog.messages)
+
+
+@pytest.mark.parametrize("second,visible", [
+    ("New ports run at 5GB/s", ["i0", "i1"]),
+    ("New Ports Run at 5Gb/s", ["i0"]),
+    ("New  ports run at 5Gb/s ", ["i0"]),
+])
+def test_same_feed_capitals_count_only_in_number_words(
+    tmp_path: Path, second: str, visible: list[str]
+):
+    hour = timedelta(hours=1)
+    assert _visible(tmp_path, ("f1", "New ports run at 5Gb/s", hour), ("f1", second, hour)) == visible
+
+
+@pytest.mark.parametrize("feeds", [("f1", "f1"), ("f1", "f2")])
+def test_a_fraction_character_makes_a_number_word(tmp_path: Path, feeds: tuple[str, str]):
+    """A digit-only check would hide the second item: "½" is numeric but not a digit."""
+    hour = timedelta(hours=1)
+    items = [(feeds[0], "New ports run at ½Gb/s", hour), (feeds[1], "New ports run at ½GB/s", hour)]
+    assert _visible(tmp_path, *items) == ["i0", "i1"]
+
+
+@pytest.mark.parametrize("feeds", [("f1", "f1"), ("f1", "f2")])
+def test_apostrophe_style_counts_only_in_number_words(tmp_path: Path, feeds: tuple[str, str]):
+    hour = timedelta(hours=1)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    number = [(feeds[0], "Parsing 1'000 in C++", hour), (feeds[1], "Parsing 1’000 in C++", hour)]
+    assert _visible(tmp_path / "a", *number) == ["i0", "i1"]
+    word = [(feeds[0], "Nvidia's board meets", hour), (feeds[1], "Nvidia’s board meets", hour)]
+    assert _visible(tmp_path / "b", *word) == ["i0"]

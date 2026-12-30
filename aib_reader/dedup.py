@@ -3,17 +3,19 @@
 Strategy (per the design doc):
   1. canonical-URL exact match (normalize scheme/host, strip tracking params)
   2. content_hash fallback (title + summary)
-  3. fuzzy title match within a short time window, same category, rapidfuzz ~92-95
+  3. title match against a pool of survivors: ``is_same_story`` across feeds, or
+     the same title close in time within one feed. ``api._store_with_dedup`` builds the pool
 Duplicates point at a survivor via ``canonical_item_id``.
 
 This module implements the deterministic pure pieces now (``canonical_url``,
-``content_hash``, ``title_similarity``). Cross-feed survivor selection over the
-store lands in v0.0b.
+``content_hash``, and the title rules). Survivor selection over the store is in
+``api.py``.
 """
 
 from __future__ import annotations
 
 import hashlib
+import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from rapidfuzz import fuzz
@@ -38,8 +40,13 @@ _TRACKING_EXACT = {
     "ncid",
 }
 
-# Default fuzzy-title threshold for "same story" (0-100). Tunable in v0.0b.
-FUZZY_TITLE_THRESHOLD = 92
+# Default fuzzy-title threshold for "same story" (0-100). Repeats from another site
+# can differ by a publisher name or a first name and score in the high 80s.
+FUZZY_TITLE_THRESHOLD = 85
+
+# WHY: some feeds add the site name to a title. These two have digits in theirs, which must
+# not count as a number the other title lacks.
+_NINE_TO_FIVE_ENDING = re.compile(r"(?:^|\s)[-|\u2013\u2014]\s9to5(?:mac|google)(?:\.com)?$", re.IGNORECASE)
 
 
 def _is_tracking_param(key: str) -> bool:
@@ -102,18 +109,49 @@ def content_hash(title: str | None, summary: str | None) -> str:
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()
 
 
+def normalize_title(title: str | None) -> str:
+    """Lower case, straight apostrophes and single spaces, for comparison only."""
+    straight = (title or "").replace("\u2019", "'").replace("\u2018", "'")
+    return " ".join(straight.lower().split())
+
+
 def title_similarity(a: str | None, b: str | None) -> float:
-    """0-100 fuzzy similarity between two titles (token-set ratio handles reorderings)."""
-    if not a or not b:
+    """0-100 similarity between two whole titles, in any word order. Words that only one
+    title has lower the score. A missing or blank title scores 0."""
+    left, right = normalize_title(a), normalize_title(b)
+    if not left or not right:
         return 0.0
-    return float(fuzz.token_set_ratio(a, b))
+    return float(fuzz.token_sort_ratio(left, right))
+
+
+def _number_words(title: str) -> list[str]:
+    """The number words of a title, in order: words (split on whitespace) containing a character
+    that ``str.isnumeric`` accepts, such as "5", "½" or "Ⅳ". Pass the title as the feed
+    wrote it, because marks and capitals can change the meaning: "<50" and ">50", "5Gb/s"
+    and "5GB/s"."""
+    return [w for w in title.split() if any(c.isnumeric() for c in w)]
+
+
+def is_same_title(a: str | None, b: str | None) -> bool:
+    """True when two titles are equal after ``normalize_title``, and their number
+    words (see ``_number_words``) are equal as written. Blank titles never match."""
+    if _number_words(a or "") != _number_words(b or ""):
+        return False
+    return normalize_title(a) != "" and normalize_title(a) == normalize_title(b)
 
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
-    """Whether two titles are near-duplicates. Caller is responsible for bounding
-    this to a short time window + same category (exact-duplicate suppression,
-    NOT topic clustering)."""
-    return title_similarity(a, b) >= threshold
+    """True when two titles from different feeds are near-identical and their number
+    words (see ``_number_words``) are the same, in the same order, after a 9to5Mac or 9to5Google
+    ending is removed. It checks titles only: the caller chooses which items to compare.
+
+    WHY not parse the numbers: signs, units, dates and versions have too many forms, and a
+    misread one hides a story. A number written another way only leaves a repeat visible.
+    """
+    left, right = (_NINE_TO_FIVE_ENDING.sub("", (t or "").strip()) for t in (a, b))
+    if not left or not right or _number_words(left) != _number_words(right):
+        return False
+    return title_similarity(left, right) >= threshold
 
 
 def feed_id(url: str) -> str:
