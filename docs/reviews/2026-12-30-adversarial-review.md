@@ -2,10 +2,14 @@
 
 - Reviewed: `main` at `c232d7b`, whole codebase (not a diff).
 - When: 2026-12-30T04:30Z.
-- Method: every source file under `aib_reader/` read in full; each finding below was
-  reproduced with `docs/reviews/2026-12-30-adversarial-review-repro.py` against a
-  temporary database and YAML, or measured read-only on the live store
-  (`~/.aib-reader/store.db`). Nothing in the live store or config was changed.
+- Method: every source file under `aib_reader/` read in full. Evidence is one of three
+  kinds, and each finding says which: **reproduced** by
+  `docs/reviews/2026-12-30-adversarial-review-repro.py` against a temporary database and
+  YAML (findings 1 to 11, marked with a repro section, and finding 14 in part: the script shows the wildcard and empty-string searches, while the `LIMIT -1` behaviour is SQLite's documented rule, not something its one-row fixture can show); **measured** read-only on
+  the live store `~/.aib-reader/store.db` (the counts in findings 1, 6 and 13 and the
+  status table); or **read from the source only**, with no executable confirmation
+  (findings 12, 15, 16 and the maintenance findings 17 to 20). Nothing in the live store
+  or config was changed.
 - Run the reproductions: `uv run python docs/reviews/2026-12-30-adversarial-review-repro.py`
   (sections A to K; finding ids below name their section).
 
@@ -24,7 +28,11 @@ This document describes `main` at `c232d7b`. Since then:
   is out of date: the kit files are tracked and the checkout is clean apart from
   `.mcp.json`, `AGENTS.md` and one file under `learnings/`. PR 6 is closed as superseded,
   and `main` is no longer identical to `c232d7b`.
-- **Everything else stands.** Findings 1 to 3, 5 and 7 to 20 are not fixed, and
+- **Finding 20 is partly closed.** PR 10 added tests for validator retention across a
+  304 and for a malformed URL in a batch, at the fetcher and `poll_feeds` levels. Still
+  untested: entries that share a link, and unrelated titles that a subset match wrongly
+  joins (the existing dedup test covers only a true-duplicate and an unrelated pair).
+- **Everything else stands.** Findings 1 to 3, 5 and 7 to 19 are not fixed, and
   `aib-reader doctor` still exits 1 with dead feeds.
 
 ## Status at review time
@@ -45,7 +53,7 @@ This document describes `main` at `c232d7b`. Since then:
 The project's own "verify before done" rule asks for a clean `doctor`. It is not clean,
 and has not been for about 200 polls.
 
-## Findings that lose or hide data, or break the contract
+## Findings that lose or hide data, or leave a consumer without what it assumes
 
 ### 1. Fuzzy dedup hides unrelated stories (repro A)
 
@@ -90,10 +98,20 @@ URL for cross-feed matching only.
 join. After `mark_processed(ids, consumer="aib-pipeline")`, the same consumer gets the
 same ids back.
 
-`README.md:44-46` says marking "does NOT hide them from a different consumer", and
-`aib_pipeline/source.py:40` says the mark is made "so tomorrow's run skips these items".
-Both describe behaviour the library does not have. Consumer-scoped cursors are the
-project's headline contract.
+What holds and what does not:
+
+- The guarantee `README.md:44-46` states, that marking "does NOT hide them from a
+  different consumer", holds. Cursor rows are scoped by consumer, and
+  `tests/test_store.py::test_mark_processed_is_consumer_scoped` checks it.
+- What is missing is the other half: a read that leaves out what one consumer has
+  already processed. No API takes a consumer on the read side, so repro G cannot ask
+  "what is new for aib-pipeline"; it shows that the only read there is ignores cursors.
+- `aib_pipeline/source.py:40` says the mark is made "so tomorrow's run skips these
+  items". The library gives it no way to do that, so the pipeline has to filter for
+  itself or re-read what it already handled.
+
+So this is a missing capability that the consumer already assumes, not a broken README
+promise.
 
 Fix direction: add an optional `consumer` to `fetch_recent_items` (and the MCP tool)
 that excludes that consumer's processed survivors. This widens the public contract, so
@@ -149,11 +167,15 @@ polled first. `fetch_recent_items(category="security")` never returns it.
 
 ### 9. Hand-edited YAML is parsed loosely or crashes (repro F)
 
-`opml.py:145-158`. `categories: ai` becomes `['a', 'i']`. `feeds:` with no entries raises
-`TypeError`. A bare-string entry raises `AttributeError`. A numeric title raises a
-pydantic `ValidationError`. The docstring says malformed entries are "skipped with a
-warning, never fatal". Every one of these stops `poll_feeds`, `add_feed` and
-`remove_feed`.
+`opml.py:145-158`. Two different behaviours:
+
+- **Silent misrouting.** `categories: ai` becomes `['a', 'i']`. Nothing fails: polling,
+  adding and removing feeds all carry on, the feed is filed under two one-letter
+  categories, and the next `add_feed` or `remove_feed` writes that back to the YAML.
+- **Fatal errors.** `feeds:` with no entries raises `TypeError`, a bare-string entry
+  raises `AttributeError`, and a numeric title raises a pydantic `ValidationError`. Each
+  of these three stops `poll_feeds`, `add_feed` and `remove_feed`, although the docstring
+  says malformed entries are "skipped with a warning, never fatal".
 
 ### 10. The default feeds config path depends on the working directory (repro K)
 
@@ -184,7 +206,8 @@ cron cannot detect a total outage. HTTP 429 counts toward the dead-feed threshol
 ### 14. `limit` and search input are not validated
 
 `limit=-1` reaches SQLite as `LIMIT -1`, which means no limit: one MCP call can return
-all 171,006 rows. `search_items("%")` and `search_items("")` match everything.
+every survivor row that matches its time, category or search filter (up to the 163,868
+survivors on the live store; the 7,138 hidden duplicates are never returned). `search_items("%")` and `search_items("")` match everything.
 `RecentItemsQuery` (`models.py:60`) declares `ge=1, le=1000` and is used nowhere.
 
 ### 15. Storage errors in the poll loop are not isolated per feed

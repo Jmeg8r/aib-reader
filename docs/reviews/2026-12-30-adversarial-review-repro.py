@@ -11,6 +11,9 @@ tmp = Path(tempfile.mkdtemp(prefix="aibrev-"))
 os.environ["AIB_READER_DB_PATH"] = str(tmp / "store.db")
 os.environ["AIB_READER_FEEDS_CONFIG"] = str(tmp / "feeds.yaml")
 os.environ["AIB_READER_LOG_LEVEL"] = "ERROR"
+# WHY: the fixtures are dated up to 30 hours back. An inherited horizon of 0 or 1 day
+# would drop them on the first fetch and change what sections G and J show.
+os.environ["AIB_READER_FIRST_FETCH_HORIZON_DAYS"] = "14"
 
 import httpx  # noqa: E402
 
