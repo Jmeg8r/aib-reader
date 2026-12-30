@@ -9,6 +9,23 @@
 - Run the reproductions: `uv run python docs/reviews/2026-12-30-adversarial-review-repro.py`
   (sections A to K; finding ids below name their section).
 
+## Update, 2026-12-30, after this review
+
+This document describes `main` at `c232d7b`. Since then:
+
+- **Findings 4 and 6 are fixed** (forge PR 10, merged as `0d722cae`; Linear ASTGL-212).
+  Rerun on the merged code, sections C, D and D2 of the reproduction script now show the
+  fixed behaviour: the stored ETag survives a 304 on every poll, and a malformed feed URL
+  becomes one failed feed while the healthy feed is still stored. The review also found
+  a third path for finding 4, `canonical_url` raising on an unparseable port, fixed in
+  the same PR.
+- **The merge path changed.** The repo now tracks the secret-scan gate kit (PR 11) and
+  the forge AI review gate (PR 12), so the "Main checkout" and "MCP registration" rows of
+  the status table below are out of date: the kit files are tracked and the checkout is
+  clean apart from `.mcp.json`, `AGENTS.md` and one file under `learnings/`.
+- **Everything else stands.** Findings 1 to 3, 5 and 7 to 20 are not fixed, and
+  `aib-reader doctor` still exits 1 with dead feeds.
+
 ## Status at review time
 
 | Check | Result |

@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import os
 import tempfile
-import traceback
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -16,7 +15,6 @@ os.environ["AIB_READER_LOG_LEVEL"] = "ERROR"
 import httpx  # noqa: E402
 
 import aib_reader.api as api  # noqa: E402
-import aib_reader.fetcher as fetcher_mod  # noqa: E402
 from aib_reader.dedup import is_same_story, title_similarity  # noqa: E402
 from aib_reader.fetcher import HttpxFetcher  # noqa: E402
 from aib_reader.models import Feed  # noqa: E402
