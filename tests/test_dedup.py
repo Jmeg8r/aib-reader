@@ -115,7 +115,7 @@ def test_publisher_ending_with_digits_still_matches():
     ("Best monitors with a 5' cable", 'Best monitors with a 5" cable'),
     ("New ports run at 5Gb/s", "New ports run at 5GB/s"),
 ])
-def test_words_with_digits_must_match_as_written(a: str, b: str):
+def test_number_words_must_match_as_written(a: str, b: str):
     assert title_similarity(a, b) >= 80  # near-identical apart from the number
     assert not is_same_story(a, b)
 

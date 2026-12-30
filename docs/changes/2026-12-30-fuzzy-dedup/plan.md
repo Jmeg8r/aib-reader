@@ -17,8 +17,9 @@ linear: ASTGL-224
 2. **Red commit.** The tests named in `evals.md`, nothing under `aib_reader/`.
 3. `dedup.py`: titles are compared in lower case, with curly apostrophes made straight and
    spaces collapsed. `title_similarity` uses `token_sort_ratio`, which counts extra words
-   against the match. The threshold goes from 92 to 85. `is_same_story` also needs every
-   word with a digit to be the same in both titles, in order, exactly as the feed wrote it.
+   against the match. The threshold goes from 92 to 85. `is_same_story` also needs the
+   number words (defined in intent.md) to be the same in both titles, in order, exactly as the
+   feed wrote them.
    A "- 9to5Mac" or "- 9to5Google" ending is removed from the title first.
 4. `api.py`: `_store_with_dedup` picks the rule by feed. Same feed: `is_same_title`, both with a
    `published_at`, at most 12 hours apart. Different feed: `is_same_story`. Each
@@ -32,9 +33,9 @@ linear: ASTGL-224
 - **Some wrong matches remain across feeds**, for example "AWS named a Leader in..." and
   "Google is a Leader in..." at 87.2. True repeats in the store score as low as 85, so
   a higher threshold would show those too.
-- **One different word can still match across feeds** when it has no digit: "up" and "down",
-  "minus" added, a number written as a word, or a sign or unit with a space between it and the
-  number. This is the same limit as the line above. Within one feed, such words can
+- **One different word can still match across feeds** when it is not a number word: "up" and
+  "down", "minus" added, a number spelled out such as "two", or a sign or unit with a space
+  between it and the number. This is the same limit as the line above. Within one feed, such words can
   still differ in capitals or apostrophe style, as in "5 Gb/s" and "5 GB/s".
 - **Numbers written differently count as different**, for example "65 billion" and "65bn",
   "#403" and "403", "(2026)" and "2026", or an added "- News24". The repeat is then visible.
@@ -61,11 +62,13 @@ repeat that must stay hidden, tests before code, lint and the whole suite.
 - **Round 1:** the first build filled a missing date with the fetch time, sorted digit runs,
   and used `casefold`. Each one could hide different stories.
 - **Round 2:** reading numbers out of titles kept missing forms (signs, ".5", "2hr30min"), so
-  the code no longer reads them. It compares whole words that contain a digit.
+  the code no longer reads them. It compares whole number words.
 - **Round 3:** trimming marks from those words made "<50" equal ">50", so nothing is trimmed.
   The 9to5 exception also matched "9to5am", so it now names the two sites.
-- **Round 4:** ignoring capitals made "5Gb/s" equal "5GB/s", so words with a digit keep theirs.
+- **Round 4:** ignoring capitals made "5Gb/s" equal "5GB/s", so number words keep theirs.
 - **Round 5:** straightening apostrophes had the same effect on those words, so they are now
   compared before any clean-up.
+- **Round 8:** the wording said "digit", but the code checks any numeric character. The wording
+  changed and a test with "½" was added. The rule did not change.
 
-The steps above describe the rule after all five. `evals.md` did not change.
+The steps above describe the rule after all of these. `evals.md` did not change.

@@ -41,13 +41,16 @@ was mostly different stories: an SAP security notice behind a Fortinet one, Amaz
 advisories behind other advisories, one day's puzzle hints behind another day's.
 
 ## Proposed outcome
+A **number word** here is a word (split on whitespace) containing any numeric character: a digit,
+or a character such as "½" or "Ⅳ".
+
 - **Same feed:** an item is a repeat only if the title is the same (capitals and
-  apostrophe style count only in words with a digit) and the two were dated at most 12 hours
+  apostrophe style count only in number words) and the two were dated at most 12 hours
   apart. The date is the item's `published_at`, which is not always the publish date (see the
   risks in plan.md). If it is empty for either item, this rule does not match them.
 - **Different feeds:** a "- 9to5Mac" or "- 9to5Google" ending is removed first. An item is
   then a repeat only if the titles are nearly the same as whole titles (extra words count
-  against the match) and every word with a digit is the same in both, in the same order.
+  against the match) and their number words are the same, in the same order.
 
 ## Affected users and systems
 `aib-pipeline` and the MCP consumers will see more items. Applied to the pairs already

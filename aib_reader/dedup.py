@@ -124,31 +124,32 @@ def title_similarity(a: str | None, b: str | None) -> float:
     return float(fuzz.token_sort_ratio(left, right))
 
 
-def _words_with_digits(title: str) -> list[str]:
-    """Words (split on spaces) with a digit or other numeric character, in order. Pass
-    the title as the feed wrote it, because marks and capitals can change the meaning: "<50"
-    and ">50", "5Gb/s" and "5GB/s"."""
+def _number_words(title: str) -> list[str]:
+    """The number words of a title, in order: words (split on whitespace) containing a character
+    that ``str.isnumeric`` accepts, such as "5", "½" or "Ⅳ". Pass the title as the feed
+    wrote it, because marks and capitals can change the meaning: "<50" and ">50", "5Gb/s"
+    and "5GB/s"."""
     return [w for w in title.split() if any(c.isnumeric() for c in w)]
 
 
 def is_same_title(a: str | None, b: str | None) -> bool:
-    """True when two titles are equal after ``normalize_title``, and their words with
-    digits are equal as written. Blank titles never match."""
-    if _words_with_digits(a or "") != _words_with_digits(b or ""):
+    """True when two titles are equal after ``normalize_title``, and their number
+    words (see ``_number_words``) are equal as written. Blank titles never match."""
+    if _number_words(a or "") != _number_words(b or ""):
         return False
     return normalize_title(a) != "" and normalize_title(a) == normalize_title(b)
 
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
-    """True when two titles from different feeds are near-identical and every word with a
-    digit is the same in both, after a 9to5Mac or 9to5Google ending is removed. Caller must
-    also bound this by time window + category.
+    """True when two titles from different feeds are near-identical and their number
+    words (see ``_number_words``) are the same, in the same order, after a 9to5Mac or 9to5Google
+    ending is removed. Caller must also bound this by time window + category.
 
     WHY not parse the numbers: signs, units, dates and versions have too many forms, and a
     misread one hides a story. A number written another way only leaves a repeat visible.
     """
     left, right = (_NINE_TO_FIVE_ENDING.sub("", (t or "").strip()) for t in (a, b))
-    if not left or not right or _words_with_digits(left) != _words_with_digits(right):
+    if not left or not right or _number_words(left) != _number_words(right):
         return False
     return title_similarity(left, right) >= threshold
 

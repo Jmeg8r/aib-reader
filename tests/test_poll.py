@@ -316,7 +316,7 @@ def test_hiding_an_item_is_logged_with_both_titles(
     ("New Ports Run at 5Gb/s", ["i0"]),
     ("New  ports run at 5Gb/s ", ["i0"]),
 ])
-def test_same_feed_capitals_count_only_in_words_with_digits(
+def test_same_feed_capitals_count_only_in_number_words(
     tmp_path: Path, second: str, visible: list[str]
 ):
     hour = timedelta(hours=1)
@@ -324,7 +324,15 @@ def test_same_feed_capitals_count_only_in_words_with_digits(
 
 
 @pytest.mark.parametrize("feeds", [("f1", "f1"), ("f1", "f2")])
-def test_apostrophe_style_counts_only_in_words_with_digits(tmp_path: Path, feeds: tuple[str, str]):
+def test_a_fraction_character_makes_a_number_word(tmp_path: Path, feeds: tuple[str, str]):
+    """A digit-only check would hide the second item: "½" is numeric but not a digit."""
+    hour = timedelta(hours=1)
+    items = [(feeds[0], "New ports run at ½Gb/s", hour), (feeds[1], "New ports run at ½GB/s", hour)]
+    assert _visible(tmp_path, *items) == ["i0", "i1"]
+
+
+@pytest.mark.parametrize("feeds", [("f1", "f1"), ("f1", "f2")])
+def test_apostrophe_style_counts_only_in_number_words(tmp_path: Path, feeds: tuple[str, str]):
     hour = timedelta(hours=1)
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
