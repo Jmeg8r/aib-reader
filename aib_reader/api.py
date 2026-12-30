@@ -18,7 +18,7 @@ from datetime import timedelta
 from aib_reader._logging import get_logger
 from aib_reader._time import now_utc
 from aib_reader.config import Config, load_config
-from aib_reader.dedup import is_same_story
+from aib_reader.dedup import is_same_story, normalize_title
 from aib_reader.fetcher import FetchResult, HttpxFetcher
 from aib_reader.models import Feed, Item
 from aib_reader.store.sqlite import SqliteStore
@@ -28,6 +28,10 @@ log = get_logger(__name__)
 # WHAT: how far back fuzzy "same story" dedup looks. WHY: fuzzy match is
 # exact-duplicate suppression within a short window, NOT topic clustering.
 _FUZZY_WINDOW_DAYS = 3
+
+# WHY: a feed that lists one story twice does so within hours. The same title a day later
+# is usually the next edition of a recurring post.
+_SAME_FEED_REPEAT_HOURS = 12
 
 
 @dataclass
@@ -65,6 +69,20 @@ def _flood_cap(items: list[Item], *, is_first_fetch: bool, horizon_days: int) ->
     return capped
 
 
+def _is_repeat(item: Item, earlier: Item) -> bool:
+    """True when ``item`` repeats ``earlier``. Within one feed, similar titles are usually
+    different entries of a series, so only the same title close in time counts."""
+    if item.feed_id != earlier.feed_id:
+        return is_same_story(item.title, earlier.title)
+    if not item.title or not earlier.title:
+        return False
+    if normalize_title(item.title) != normalize_title(earlier.title):
+        return False
+    published = item.published_at or item.fetched_at or now_utc()
+    earlier_published = earlier.published_at or earlier.fetched_at or now_utc()
+    return abs(published - earlier_published) <= timedelta(hours=_SAME_FEED_REPEAT_HOURS)
+
+
 def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
     """Insert items, applying exact (id-collision) and fuzzy (same-story) dedup.
     Returns the count of genuinely new survivor rows."""
@@ -76,7 +94,7 @@ def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
         if store.item_exists(item.id):
             continue  # exact duplicate (same canonical_url/guid/content)
         # Fuzzy: same story under a different URL within the window + categories.
-        survivor = next((c for c in candidates if is_same_story(item.title, c.title)), None)
+        survivor = next((c for c in candidates if _is_repeat(item, c)), None)
         store.add_item(item)
         if survivor is not None:
             store.assign_survivor(item.id, survivor.id)

@@ -49,7 +49,7 @@ def test_content_hash_stable_and_case_insensitive():
 
 
 def test_title_similarity_and_same_story():
-    # Reordered/near-synonym titles score high (token_set_ratio handles word order).
+    # Reordered/near-synonym titles score high (token_sort_ratio handles word order).
     assert title_similarity("OpenAI launches GPT-6", "GPT-6 launched by OpenAI") >= 80
     assert is_same_story("Anthropic ships Claude 5", "Anthropic ships Claude 5 today")
     assert not is_same_story("Anthropic ships Claude 5", "Weather forecast for Tuesday")

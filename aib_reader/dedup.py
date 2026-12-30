@@ -3,7 +3,8 @@
 Strategy (per the design doc):
   1. canonical-URL exact match (normalize scheme/host, strip tracking params)
   2. content_hash fallback (title + summary)
-  3. fuzzy title match within a short time window, same category, rapidfuzz ~92-95
+  3. title match against recent items in the same category: near-identical titles with the
+     same numbers across feeds, or the same title close in time within one feed (``api.py``)
 Duplicates point at a survivor via ``canonical_item_id``.
 
 This module implements the deterministic pure pieces now (``canonical_url``,
@@ -14,6 +15,7 @@ store lands in v0.0b.
 from __future__ import annotations
 
 import hashlib
+import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from rapidfuzz import fuzz
@@ -38,8 +40,13 @@ _TRACKING_EXACT = {
     "ncid",
 }
 
-# Default fuzzy-title threshold for "same story" (0-100). Tunable in v0.0b.
-FUZZY_TITLE_THRESHOLD = 92
+# Default fuzzy-title threshold for "same story" (0-100). Repeats from another site
+# often differ by a publisher name or a first name, which scores in the high 80s.
+FUZZY_TITLE_THRESHOLD = 85
+
+# WHY the lookahead: digits followed by a letter are usually part of a name, such as the
+# "9to5Mac" that some feeds add to a title, and must not make two titles differ.
+_TITLE_NUMBER = re.compile(r"\d+(?![^\W_])")
 
 
 def _is_tracking_param(key: str) -> bool:
@@ -102,17 +109,29 @@ def content_hash(title: str | None, summary: str | None) -> str:
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()
 
 
+def normalize_title(title: str) -> str:
+    """Lower case, straight apostrophes and single spaces, for comparison only."""
+    straight = title.replace("\u2019", "'").replace("\u2018", "'")
+    return " ".join(straight.casefold().split())
+
+
 def title_similarity(a: str | None, b: str | None) -> float:
-    """0-100 fuzzy similarity between two titles (token-set ratio handles reorderings)."""
+    """0-100 similarity between two whole titles, in any word order. Words that only one
+    title has lower the score."""
     if not a or not b:
         return 0.0
-    return float(fuzz.token_set_ratio(a, b))
+    return float(fuzz.token_sort_ratio(normalize_title(a), normalize_title(b)))
+
+
+def _title_numbers(title: str) -> list[str]:
+    return sorted(_TITLE_NUMBER.findall(title))
 
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
-    """Whether two titles are near-duplicates. Caller is responsible for bounding
-    this to a short time window + same category (exact-duplicate suppression,
-    NOT topic clustering)."""
+    """True when two titles from different feeds are near-identical and carry the same
+    numbers. Caller must also bound this by time window + category."""
+    if not a or not b or _title_numbers(a) != _title_numbers(b):
+        return False
     return title_similarity(a, b) >= threshold
 
 

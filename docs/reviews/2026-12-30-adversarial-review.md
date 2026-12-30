@@ -44,11 +44,13 @@ This document describes `main` at `c232d7b`. Since then:
   superseded; the GitHub mirror's PR 6, which the status table lists, is still open.
   `main` is no longer identical to `c232d7b`.
 - **Finding 20 is partly closed.** PR 10 added tests for validator retention across a
-  304 and for a malformed URL in a batch, at the fetcher and `poll_feeds` levels. Still
-  untested: entries that share a link, and unrelated titles that a subset match wrongly
-  joins (the existing dedup tests cover true duplicates, one of them a subset-title
-  pair, and an unrelated pair that shares no words).
-- **Everything else stands.** Findings 1 to 3, 5 and 7 to 19 are not fixed, and
+  304 and for a malformed URL in a batch, at the fetcher and `poll_feeds` levels. The fix
+  for finding 1 added tests for unrelated titles that a subset match wrongly joined. Still
+  untested: entries that share a link.
+- **Finding 1 is fixed for new items** (Linear ASTGL-224), and **finding 3's missing read
+  option is built** (forge PR 14, Linear ASTGL-219). Each finding's own section has the
+  details.
+- **Everything else stands.** Findings 2, 5 and 7 to 19 are not fixed, and
   `aib-reader doctor` still exits 1 with dead feeds.
 
 ## Status at review time
@@ -105,6 +107,11 @@ Fix direction: use a score that penalizes unmatched extra words (`fuzz.ratio` or
 `token_sort_ratio`; `token_set_ratio` is symmetric but ignores them when one title is a
 subset), require a minimum title length, and never fuzzy-match two entries from the same
 feed.
+
+**Fixed for new items** in `docs/changes/2026-12-30-fuzzy-dedup/`. The rule built there
+differs from the direction above: within one feed, the same title published at most 12 hours
+apart still counts as a repeat, and there is no minimum length. Items hidden before the fix
+stay hidden.
 
 ### 2. Entries that share a link collapse into one item (repro B)
 
