@@ -1,9 +1,9 @@
 ---
 change: 2026-12-30-adopt-ai-review-gate
-status: draft
+status: accepted
 track: T3
 intent: ./intent.md
-accepted_by:
+accepted_by: claude
 linear: ASTGL-214
 skills_in_force: []
 chatprd:
