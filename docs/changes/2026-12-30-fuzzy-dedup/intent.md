@@ -1,9 +1,9 @@
 ---
 change: 2026-12-30-fuzzy-dedup
-status: draft
+status: accepted
 track: T1
 author: james
-accepted_by:
+accepted_by: claude
 linear: ASTGL-224
 source: conversation
 build: not-started
