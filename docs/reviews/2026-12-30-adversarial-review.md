@@ -5,7 +5,8 @@
 - Method: every source file under `aib_reader/` read in full. Evidence is one of three
   kinds:
   - **Reproduced** by `docs/reviews/2026-12-30-adversarial-review-repro.py` against a
-    temporary database and YAML: findings 1 to 11, each marked with its repro section.
+    temporary database and YAML: findings 1 to 11 and 14, each marked with its repro
+    section.
     A section shows less than the finding's full text in five places, and the rest of
     those findings is read from the source: section A shows similarity scores and the
     `is_same_story` decision, not candidate selection, survivor assignment or the
@@ -72,14 +73,16 @@ the worst feeds had failed 205 polls in a row.
 ### 1. Fuzzy dedup hides unrelated stories (repro A)
 
 `dedup.py:100` scores titles with `fuzz.token_set_ratio`, which returns 100 whenever one
-title's words are a subset of the other's. `api.py:79` treats a score of 92 or more as
-"same story" and hides the item being inserted behind the first matching candidate
-already in the pool. That pool starts with up to 200 survivors from the last three days
-whose feed shares a category with this one, newest first by publish time, or by fetch
-time where that is missing (`store/sqlite.py:381-403`). Survivors added earlier in the
-same batch follow (`api.py:85`). The winner is the first match in that order, which need
-not be the oldest story or the first one stored: on 2026-12-30, 1,420 of 7,172 hidden
-rows had a publish time earlier than their survivor's.
+title's words are a subset of the other's (split on spaces, case-sensitive). `api.py:79`
+treats a score of 92 or more as "same story" and hides the item being inserted behind
+the first matching candidate already in the pool. That pool starts with up to 200
+survivors whose feed shares a category with this one and whose publish time (or fetch
+time, where that is missing) is no earlier than three days ago, newest first
+(`store/sqlite.py:381-403`). There is no upper bound, so a story dated in the future is
+eligible and sorts first. Survivors added earlier in the same batch follow
+(`api.py:85`). The winner is the first match in that order, which need not be the oldest
+story or the first one stored: on 2026-12-30, 1,420 of 7,172 hidden rows had a publish
+time earlier than their survivor's.
 
 - `'D-Day'` vs `'My Parents and D-Day'` scores 100.
 - `'ALAS-2025-1983 (important): kernel'` vs `'ALAS-2025-1977 (important): kernel'` scores
@@ -88,8 +91,8 @@ rows had a publish time earlier than their survivor's.
 On the live store, 3,761 of the 7,138 hidden rows have a title that differs from their
 survivor's, and 3,337 hidden rows come from the same feed as their survivor. Examples
 found there: five unrelated D-Day stories hidden behind a post titled "D-Day"; sixteen
-distinct Amazon Linux advisories hidden behind one. Hidden rows never appear in
-`recent_items` or `search_items`.
+distinct Amazon Linux advisories hidden behind one. While a row is hidden it does
+not appear in `recent_items` or `search_items`.
 
 The 3,761 is one subset worth checking, not a count of false matches and not a bound on
 them. A retitled repost differs in title and is a true duplicate; and two rows with the
@@ -98,19 +101,20 @@ same title can be different stories, such as separate editions of a recurring po
 and publish day).
 
 Fix direction: use a score that penalizes unmatched extra words (`fuzz.ratio` or
-`token_sort_ratio`; `token_set_ratio` is symmetric but ignores them), require a minimum
-title length, and never fuzzy-match two entries from the same feed.
+`token_sort_ratio`; `token_set_ratio` is symmetric but ignores them when one title is a
+subset), require a minimum title length, and never fuzzy-match two entries from the same
+feed.
 
 ### 2. Entries that share a link collapse into one item (repro B)
 
 `item_surrogate_id` (`dedup.py:137`) prefers the canonical URL over the guid, and
 `canonical_url` drops the fragment (`dedup.py:87`). A feed whose entries link to
 `/changelog#v1-0`, `/changelog#v1-0-1` and `/changelog#v2-0` with three distinct guids
-stores one item. The other two are dropped as "exact duplicates" on every poll, with no
-log line.
+stores one item. The other two are dropped as "exact duplicates" on every poll that
+returns them, with no log line.
 
-The same rule keeps one item and collapses every later entry for any feed whose entries
-all link to one page (release notes, status pages, some podcasts).
+The same rule keeps one item and collapses every later entry for any feed whose entry
+links all canonicalize to one URL (release notes, status pages, some podcasts).
 
 Fix direction: when a feed supplies a guid, key on feed id plus guid; keep the canonical
 URL for cross-feed matching only.
@@ -120,7 +124,7 @@ URL for cross-feed matching only.
 `mark_processed` inserts into `processed_items`. No query reads that table:
 `recent_items` and `search_items` (`store/sqlite.py:405-445`) take no consumer and do no
 join. After `mark_processed(ids, consumer="aib-pipeline")`, the same consumer gets the
-same ids back.
+same ids back from any query that still matches them.
 
 What holds and what does not:
 
@@ -141,15 +145,17 @@ Fix direction: add an optional `consumer` to `fetch_recent_items` (and the MCP t
 that excludes that consumer's processed survivors. This widens the public contract, so
 it needs a deliberate decision.
 
-### 4. One malformed feed URL aborts the whole poll (repro D, D2)
+### 4. One malformed feed URL can abort the whole poll (repro D, D2)
 
-`_fetch_one` catches only `httpx.HTTPError` (`fetcher.py:228`). `httpx.InvalidURL` is not
-a subclass of it, and `fetch_many` calls `asyncio.gather` without `return_exceptions`
-(`fetcher.py:275`). `add_feed` validates nothing beyond non-empty (`api.py:195`).
+Around the request, `_fetch_one` catches only `httpx.HTTPError` (`fetcher.py:228`).
+`httpx.InvalidURL` is not a subclass of it, and `fetch_many` calls `asyncio.gather`
+without `return_exceptions` (`fetcher.py:275`). `add_feed` validates nothing beyond
+non-empty (`api.py:195`).
 
-`add_feed("http://[::1/feed")` succeeds. The next `poll_feeds` raises `InvalidURL`, and
-no item from any other feed is stored. With a daily cron, one bad URL added through the
-MCP tool stops all ingest until it is removed with `remove_feed`. Deleting its entry
+`add_feed("http://[::1/feed")` succeeds. The next `poll_feeds` that
+includes that feed raises `InvalidURL`, and that poll stores no item from any other feed.
+With a daily cron that polls every category, one such URL added through the MCP tool
+stops all ingest until it is removed with `remove_feed`. Deleting its entry
 from the YAML by hand is not enough, because the active row stays in the store
 (finding 7). This contradicts the
 "per-feed errors are isolated" rule in `CLAUDE.md` and the `Fetcher` docstring.
@@ -157,7 +163,7 @@ from the YAML by hand is not enough, because the active row stays in the store
 Fix direction: catch `httpx.InvalidURL` and `ValueError` in `_fetch_one`, wrap
 `_guarded` so nothing escapes, and reject unparseable URLs in `add_feed`.
 
-### 5. An item published before the window but first seen now is invisible (repro J)
+### 5. An item published before the window but first seen now is missing from time queries (repro J)
 
 Time filters use `COALESCE(published_at, fetched_at)` (`store/sqlite.py:414`, `424`). An
 entry dated 30 hours ago that first appears in today's poll is stored and never returned
@@ -172,10 +178,12 @@ Fix direction: filter on `fetched_at` for the cron's query, or add a
 ### 6. A 304 response clears the stored ETag and Last-Modified (repro C)
 
 The 304 branch returns a `FetchResult` with no validators (`fetcher.py:233`), and
-`record_fetch_success` writes them unconditionally (`store/sqlite.py:289-290`). Polls
-alternate: conditional, full, conditional, full. On the live store, 70 healthy feeds
-hold no validator and 29 have `last_status = 304`; the 70 is an upper bound, since some
-servers send no validators at all.
+`record_fetch_success` writes them unconditionally (`store/sqlite.py:289-290`). For a
+feed that has not changed, on a server that honours validators, polls then alternate:
+conditional, full, conditional, full. On the live store, 70 healthy feeds hold no
+validator and 29 have `last_status = 304`. The 70 does not count the affected feeds: some
+servers send no validators at all, and an affected feed holds one again after each full
+fetch.
 
 Fix: on 304, keep the existing validators.
 
@@ -183,14 +191,17 @@ Fix: on 304, keep the existing validators.
 
 `poll_feeds` upserts the YAML into the store and then polls `store.list_feeds()`
 (`api.py:106-108`). `upsert_feeds` never deletes or deactivates. A feed deleted from the
-YAML stays active and is fetched forever. `CLAUDE.md` says the YAML is canonical and the
-DB is a cache of it.
+YAML stays active and is still fetched by every poll whose category filter matches it,
+until something deactivates it or deletes it from the store. `CLAUDE.md` says the YAML
+is canonical and the DB is a cache of it.
 
-### 8. The same article in two feeds keeps only the first feed's categories (repro I)
+### 8. The same canonical URL in two feeds keeps only the first feed's categories (repro I)
 
-An article carried by an `ai` feed and a `security` feed is stored once, under whichever
-feed's result is processed first, which follows the store's feed order (by title). In
-the repro that is the `ai` feed, so `fetch_recent_items(category="security")` never
+When an `ai` feed and a `security` feed carry entries whose links resolve to the same
+canonical URL, the article is stored once, under whichever feed's entry is processed
+first. Within one poll that follows the store's feed order (by title). Links that differ
+after canonicalization, for example by a `?format=amp` parameter, are stored separately.
+In the repro that is the `ai` feed, so `fetch_recent_items(category="security")` never
 returns the article. The two fixture feeds have no title, so their order there is not
 pinned by anything; giving them titles that sort the `security` feed first files the
 article under `security` only.
@@ -201,7 +212,8 @@ article under `security` only.
 
 - **Silent misrouting.** `categories: ai` becomes `['a', 'i']`. Nothing fails: polling,
   adding and removing feeds all carry on, the feed is filed under two one-letter
-  categories, and the next `add_feed` or `remove_feed` writes that back to the YAML.
+  categories, and the next `add_feed`, or `remove_feed` that finds its feed, writes that
+  back to the YAML.
 - **Fatal errors.** `feeds:` with no entries raises `TypeError`, a bare-string entry
   raises `AttributeError`, and a numeric title raises a pydantic `ValidationError`. Each
   of these three stops `poll_feeds`, `add_feed` and `remove_feed`. The loader's
@@ -212,9 +224,11 @@ article under `security` only.
 
 `DEFAULT_FEEDS_CONFIG = Path("config/feeds.yaml")` (`config.py:15`). The repro prints
 that relative path; what follows is read from the source. Neither the project
-`.mcp.json` nor the launchd plist sets `AIB_READER_FEEDS_CONFIG`. An MCP server started
-from another directory sees no config: `poll_feeds` logs "nothing to poll", and
-`add_feed` creates a new one-feed `config/feeds.yaml` in that directory.
+`.mcp.json` nor the launchd plist sets `AIB_READER_FEEDS_CONFIG`. The launchd
+job is not affected, because it sets its working directory to the repo. An MCP server
+started without that variable, from a directory that has no `config/feeds.yaml`, sees no
+config: `poll_feeds` logs "nothing to poll", and `add_feed` creates a new one-feed
+`config/feeds.yaml` in that directory.
 
 ### 11. One unknown id fails a whole `mark_processed` batch (repro G)
 
@@ -225,10 +239,11 @@ counts the consumer's cursor rows after the failed call: zero).
 
 ### 12. `feeds.yaml` writes are not atomic and `add_feed` has no rollback
 
-`write_feeds_yaml` opens the file with `"w"` (`opml.py:129`); a crash mid-write truncates
-the canonical config, and two concurrent writers can interleave. The writers are
+`write_feeds_yaml` opens the file with `"w"` (`opml.py:129`); a crash mid-write can leave
+the canonical config truncated, and two concurrent writers can interleave. The writers are
 `add_feed`, `remove_feed` and `import-opml`; the scheduled poll only reads the YAML.
-Each rewrite drops comments and any key other than url, title and categories. `add_feed`
+Each rewrite drops hand-written comments and any key other than url, title and
+categories. `add_feed`
 writes the YAML and then the store with no rollback (`api.py:219-221`). `remove_feed`
 rolls the YAML back only when `delete_feed` fails; it builds the store before that
 handler (`api.py:252`), so a failure to open or initialise the store leaves the YAML
@@ -236,32 +251,37 @@ changed and the database unchanged.
 
 ### 13. Dead feeds are never retired
 
-`doctor --deactivate` is the only path and nothing runs it. At review time 90 active
-feeds had five or more failures in a row, the worst 205; that measures the current
-streak of each, not that all 90 failed on every poll. `aib-reader fetch` exits 0 even
-when every feed fails (`cli.py:46-53`), so a cron cannot detect a total outage from the
-exit status alone; the printed counts and the returned `PollSummary` do carry it. HTTP
-429 counts toward the dead-feed threshold.
+`doctor --deactivate` is the only command that marks a feed inactive, and nothing in the
+repo runs it on a schedule (`remove_feed` deletes one feed at a time, by URL). At review
+time 90 active feeds had five or more failures in a row, the worst 205; that measures
+the current streak of each, not that all 90 failed on every poll. `aib-reader fetch`
+exits 0 even when every feed fails (`cli.py:46-53`), so a cron cannot detect a total
+outage from the exit status alone; the printed counts and the returned `PollSummary` do
+carry it. HTTP 429 counts toward the dead-feed threshold.
 
-### 14. `limit` and search input are not validated
+### 14. `limit` and search input are not validated (repro H)
 
 `limit=-1` reaches SQLite as `LIMIT -1`, which means no limit: one MCP call can return
 every survivor row that matches its time, category or search filter (up to the 163,868
 survivors on the live store; the 7,138 hidden duplicates are never returned).
 `search_items("%")` and `search_items("")` match every survivor that has a title or a
 summary; a row with both NULL is not matched by `LIKE`.
-`RecentItemsQuery` (`models.py:60`) declares `ge=1, le=1000` and is used nowhere.
+`RecentItemsQuery` (`models.py:60`) declares `ge=1, le=1000`; the package exports it, but
+nothing in the repo uses it to check a query.
 
 ### 15. Storage errors in the poll loop are not isolated per feed
 
 `api.py:122-140`: an exception from `_store_with_dedup` or `record_fetch_*` for one feed
-(for example a feed removed by another process mid-poll) ends the loop; later feeds were
+(for example inserting a new item for a feed that another process removed mid-poll, which
+breaks the foreign key) ends the loop; later feeds were
 fetched and are discarded. Not reproduced; read from the code.
 
 ### 16. `delete_feed` drops cursors when it re-elects a survivor
 
-`store/sqlite.py:264-270`: the replacement survivor has no `processed_items` row, so a
-processed story becomes unprocessed. No read shows this until finding 3 is fixed, but a
+`store/sqlite.py:264-270`: the cursor rows of the deleted survivor go with it and are
+not copied to the replacement. Queries never returned the replacement while it was
+hidden, so it normally has no `processed_items` row, and a processed story becomes
+unprocessed. No read shows this until finding 3 is fixed, but a
 consumer can see it today in the return value of `mark_processed`: marking the promoted
 survivor writes a new row and returns 1, where repeating a mark returns 0.
 

@@ -18,6 +18,7 @@ os.environ["AIB_READER_LOG_LEVEL"] = "ERROR"
 os.environ["AIB_READER_FIRST_FETCH_HORIZON_DAYS"] = "14"
 os.environ["AIB_READER_FETCH_CONCURRENCY"] = "4"
 os.environ["AIB_READER_FETCH_TIMEOUT"] = "5"
+os.environ["AIB_READER_USER_AGENT"] = "aib-reader-repro"
 
 import httpx  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
