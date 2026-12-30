@@ -12,13 +12,13 @@ os.environ["AIB_READER_DB_PATH"] = str(tmp / "store.db")
 os.environ["AIB_READER_FEEDS_CONFIG"] = str(tmp / "feeds.yaml")
 os.environ["AIB_READER_LOG_LEVEL"] = "ERROR"
 
-import httpx
+import httpx  # noqa: E402
 
-from aib_reader import api
-from aib_reader.dedup import is_same_story, title_similarity
-from aib_reader.fetcher import HttpxFetcher
-from aib_reader.models import Feed
-from aib_reader.opml import load_feeds_yaml
+from aib_reader import api  # noqa: E402
+from aib_reader.dedup import is_same_story, title_similarity  # noqa: E402
+from aib_reader.fetcher import HttpxFetcher  # noqa: E402
+from aib_reader.models import Feed  # noqa: E402
+from aib_reader.opml import load_feeds_yaml  # noqa: E402
 
 NOW = datetime.now(UTC)
 STAMP = (NOW - timedelta(hours=1)).strftime("%a, %d %b %Y %H:%M:%S GMT")
@@ -190,6 +190,6 @@ print("since=24h:", [i.title for i in api.fetch_recent_items(since="24h")], "| s
 
 section("K default feeds config path is relative to the working directory")
 os.environ.pop("AIB_READER_FEEDS_CONFIG")
-from aib_reader.config import load_config
+from aib_reader.config import load_config  # noqa: E402
 
 print("feeds_config:", load_config().feeds_config, "absolute:", load_config().feeds_config.is_absolute())
