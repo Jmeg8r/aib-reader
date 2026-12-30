@@ -64,3 +64,9 @@ E1 to E11.
   pass with existing ignore lines deleted; E6 left out the size gate's negative control.
   The E4 result reported before the review came from a differently quoted copy of the
   command, not from the row. Rows are now run by parsing the file itself.
+- Codex review round 2 (commit 27d5125) found one P2 in the kit itself: its history scan
+  skips merge-commit patches. James chose to land the kit as it is and file the defect
+  (Linear FORGE-25). Spec C10 records the gap and what "full-history" means here; C11
+  records two limits in accepted rows (E3 and trailing newlines, E11's wording). No kit
+  file and no eval row changed.
+

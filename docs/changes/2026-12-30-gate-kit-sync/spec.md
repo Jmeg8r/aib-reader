@@ -71,6 +71,23 @@ falls back to a `pytest` on `PATH` when the worktree has no `.venv`; that one la
 project's dependencies and fails collection. *Ruling:* run `uv sync --all-extras` in a
 new worktree before the first push. E11 covers a commit and a push.
 
+**C10. The kit's history scan does not cover merge commits.** The workflow and the
+pre-push hook call gitleaks with `--log-opts="HEAD"`, which runs `git log -p`, and that
+prints no patch for a merge commit. Text introduced while resolving a merge is not
+scanned. On this repo the scan covered 30 of 37 reachable commits (Codex round 2 on
+PR 11; every scan was clean). So "full-history scan" in this change, E7 included, means
+the non-merge commits. This is a defect in the kit at `66e27a2`, not in this copy.
+*Ruling:* land the kit as it is and fix it upstream. James chose this on 2026-12-30;
+the defect is filed as Linear FORGE-25 against the kit. This repo goes from no secret
+scan to one with this known gap; a later kit sync closes it. Until then, a merge that
+needed manual conflict resolution gets its resolved text read by the reviewer.
+
+**C11. Limits of rows that stay as accepted.** E3 compares through command substitution,
+which strips trailing newlines, so it would not see an extra blank line at the end of
+`.gitignore`; the actual file matches the expected one by blob hash. E11 says "a commit";
+plan step 7 and C9 require a commit and a push from a fresh worktree, and that is what
+is run and reported.
+
 ## Requirements
 - **R1.** These 13 paths exist and each equals its kit template at `66e27a2` by blob
   hash: `.coderabbit.yaml`, `lefthook.yml`, `.gitleaks.toml`,
@@ -93,7 +110,7 @@ checksums. The workflow runs on the forge runner with the repository's default t
 
 ## Acceptance checks
 R1 to R6 as rows E1 to E9 of evals.md, an attacker-style Codex review (E10), and a live
-check after the merge that a commit in a fresh worktree runs the gates (E11).
+check after the merge that a commit and a push from a fresh worktree run the gates (E11).
 
 ## Open questions
 None.
