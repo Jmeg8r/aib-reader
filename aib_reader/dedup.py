@@ -3,8 +3,8 @@
 Strategy (per the design doc):
   1. canonical-URL exact match (normalize scheme/host, strip tracking params)
   2. content_hash fallback (title + summary)
-  3. title match against recent items in the same category: near-identical titles with the
-     same words with digits across feeds, or the same title close in time within one feed (``api.py``)
+  3. title match against recent items in the same category: ``is_same_story`` across
+     feeds, or the same title close in time within one feed (``api.py``)
 Duplicates point at a survivor via ``canonical_item_id``.
 
 This module implements the deterministic pure pieces now (``canonical_url``,
@@ -141,7 +141,8 @@ def is_same_title(a: str | None, b: str | None) -> bool:
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
     """True when two titles from different feeds are near-identical and every word with a
-    digit is the same in both. Caller must also bound this by time window + category.
+    digit is the same in both, after a 9to5Mac or 9to5Google ending is removed. Caller must
+    also bound this by time window + category.
 
     WHY not parse the numbers: signs, units, dates and versions have too many forms, and a
     misread one hides a story. A number written another way only leaves a repeat visible.
