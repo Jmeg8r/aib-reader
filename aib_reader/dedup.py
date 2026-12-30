@@ -44,9 +44,14 @@ _TRACKING_EXACT = {
 # often differ by a publisher name or a first name, which scores in the high 80s.
 FUZZY_TITLE_THRESHOLD = 85
 
-# WHY the lookahead: digits followed by a letter are usually part of a name, such as the
-# "9to5Mac" that some feeds add to a title, and must not make two titles differ.
-_TITLE_NUMBER = re.compile(r"\d+(?![^\W_])")
+# WHY: some feeds add a site name shaped like "9to5Mac" to a title. Its digits must not
+# make two titles differ.
+_DIGIT_NAME = re.compile(r"(?<![^\W_])\d+[a-z]{2,}\d+[a-z]+", re.IGNORECASE | re.ASCII)
+
+# A whole number as written, so "3.2" and "2.3" differ. The ranges are the one-character
+# fractions, such as a half or three quarters, which \d does not match.
+_DIGIT = r"[\d\u00bc-\u00be\u2150-\u215e]"
+_TITLE_NUMBER = re.compile(rf"{_DIGIT}+(?:[-\u2013.,:/]{_DIGIT}+)*")
 
 
 def _is_tracking_param(key: str) -> bool:
@@ -112,7 +117,7 @@ def content_hash(title: str | None, summary: str | None) -> str:
 def normalize_title(title: str) -> str:
     """Lower case, straight apostrophes and single spaces, for comparison only."""
     straight = title.replace("\u2019", "'").replace("\u2018", "'")
-    return " ".join(straight.casefold().split())
+    return " ".join(straight.lower().split())
 
 
 def title_similarity(a: str | None, b: str | None) -> float:
@@ -124,12 +129,13 @@ def title_similarity(a: str | None, b: str | None) -> float:
 
 
 def _title_numbers(title: str) -> list[str]:
-    return sorted(_TITLE_NUMBER.findall(title))
+    """The numbers in a title, in order, without those in a name like "9to5Mac"."""
+    return _TITLE_NUMBER.findall(_DIGIT_NAME.sub(" ", title))
 
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
     """True when two titles from different feeds are near-identical and carry the same
-    numbers. Caller must also bound this by time window + category."""
+    numbers in the same order. Caller must also bound this by time window + category."""
     if not a or not b or _title_numbers(a) != _title_numbers(b):
         return False
     return title_similarity(a, b) >= threshold

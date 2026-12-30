@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from aib_reader._logging import get_logger
-from aib_reader._time import now_utc
+from aib_reader._time import now_utc, to_utc
 from aib_reader.config import Config, load_config
 from aib_reader.dedup import is_same_story, normalize_title
 from aib_reader.fetcher import FetchResult, HttpxFetcher
@@ -71,16 +71,18 @@ def _flood_cap(items: list[Item], *, is_first_fetch: bool, horizon_days: int) ->
 
 def _is_repeat(item: Item, earlier: Item) -> bool:
     """True when ``item`` repeats ``earlier``. Within one feed, similar titles are usually
-    different entries of a series, so only the same title close in time counts."""
+    different entries of a series, so only the same title published close in time counts.
+    Without both publish dates that is unknown, and the item stays visible."""
     if item.feed_id != earlier.feed_id:
         return is_same_story(item.title, earlier.title)
     if not item.title or not earlier.title:
         return False
     if normalize_title(item.title) != normalize_title(earlier.title):
         return False
-    published = item.published_at or item.fetched_at or now_utc()
-    earlier_published = earlier.published_at or earlier.fetched_at or now_utc()
-    return abs(published - earlier_published) <= timedelta(hours=_SAME_FEED_REPEAT_HOURS)
+    if item.published_at is None or earlier.published_at is None:
+        return False
+    gap = abs(to_utc(item.published_at) - to_utc(earlier.published_at))
+    return gap <= timedelta(hours=_SAME_FEED_REPEAT_HOURS)
 
 
 def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:

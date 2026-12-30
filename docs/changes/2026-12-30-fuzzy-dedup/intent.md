@@ -42,13 +42,14 @@ advisories, one day's puzzle hints behind another day's.
 
 ## Proposed outcome
 - **Same feed:** an item is a repeat only if the title is the same and the two were
-  published at most 12 hours apart.
+  published at most 12 hours apart. If either has no publish date, both stay visible.
 - **Different feeds:** an item is a repeat only if the titles are nearly the same as whole
-  titles (extra words count against the match) and contain the same numbers.
+  titles (extra words count against the match) and contain the same numbers in the
+  same order.
 
 ## Affected users and systems
 `aib-pipeline` and the MCP consumers will see more items. Applied to the pairs already
-hidden, the new rule keeps 3,768 hidden and would have shown 3,404.
+hidden, the new rule keeps 3,767 hidden and would have shown 3,405.
 
 ## Constraints
 - No schema change, no change to a public function's arguments, no `mcp` import in the
