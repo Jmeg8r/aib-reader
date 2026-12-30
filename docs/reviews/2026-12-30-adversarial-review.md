@@ -20,9 +20,10 @@ This document describes `main` at `c232d7b`. Since then:
   a third path for finding 4, `canonical_url` raising on an unparseable port, fixed in
   the same PR.
 - **The merge path changed.** The repo now tracks the secret-scan gate kit (PR 11) and
-  the forge AI review gate (PR 12), so the "Main checkout" and "MCP registration" rows of
-  the status table below are out of date: the kit files are tracked and the checkout is
-  clean apart from `.mcp.json`, `AGENTS.md` and one file under `learnings/`.
+  the forge AI review gate (PR 12), so the "Main checkout" row of the status table below
+  is out of date: the kit files are tracked and the checkout is clean apart from
+  `.mcp.json`, `AGENTS.md` and one file under `learnings/`. PR 6 is closed as superseded,
+  and `main` is no longer identical to `c232d7b`.
 - **Everything else stands.** Findings 1 to 3, 5 and 7 to 20 are not fixed, and
   `aib-reader doctor` still exits 1 with dead feeds.
 
