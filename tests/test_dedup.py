@@ -113,6 +113,7 @@ def test_publisher_ending_with_digits_still_matches():
     ("New financing for firms with <50 employees", "New financing for firms with >50 employees"),
     ("Weekend reception shifts - 9to5am", "Weekend reception shifts - 9to5pm"),
     ("Best monitors with a 5' cable", 'Best monitors with a 5" cable'),
+    ("New ports run at 5Gb/s", "New ports run at 5GB/s"),
 ])
 def test_words_with_digits_must_match_as_written(a: str, b: str):
     assert title_similarity(a, b) >= 80  # near-identical apart from the number
@@ -131,3 +132,7 @@ def test_9to5_site_name_is_ignored_on_short_titles(a: str, b: str):
 def test_titles_with_nothing_to_compare_never_match(a: str, b: str):
     assert title_similarity("  ", "\t") == 0.0
     assert not is_same_story(a, b, threshold=0)
+
+
+def test_capitals_in_other_words_do_not_split_a_story():
+    assert is_same_story("Court Forces Kalshi to Stop 24 Contracts", "Court forces Kalshi to stop 24 contracts")

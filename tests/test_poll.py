@@ -309,3 +309,14 @@ def test_hiding_an_item_is_logged_with_both_titles(
     with caplog.at_level("INFO", logger="aib_reader.api"):
         _visible(tmp_path, ("f1", "Rust 1.100", timedelta(0)), ("f2", "RUST 1.100", timedelta(0)))
     assert any("Rust 1.100" in m and "RUST 1.100" in m for m in caplog.messages)
+
+
+@pytest.mark.parametrize("second,visible", [
+    ("New ports run at 5GB/s", ["i0", "i1"]),
+    ("New Ports Run at 5Gb/s", ["i0"]),
+])
+def test_same_feed_capitals_count_only_in_words_with_digits(
+    tmp_path: Path, second: str, visible: list[str]
+):
+    hour = timedelta(hours=1)
+    assert _visible(tmp_path, ("f1", "New ports run at 5Gb/s", hour), ("f1", second, hour)) == visible
