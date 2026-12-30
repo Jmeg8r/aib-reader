@@ -108,9 +108,10 @@ feed.
 ### 2. Entries that share a link collapse into one item (repro B)
 
 `item_surrogate_id` (`dedup.py:137`) prefers the canonical URL over the guid, and
-`canonical_url` drops the fragment (`dedup.py:87`). A feed whose entries link to
-`/changelog#v1-0`, `/changelog#v1-0-1` and `/changelog#v2-0` with three distinct guids
-stores one item. The other two are dropped as "exact duplicates" on every poll that
+`canonical_url` drops the fragment of any URL that has a host (`dedup.py:87`; a link with
+no host is returned as it is, `dedup.py:64-68`). A feed whose entries link to
+`https://log.example.com/changelog#v1-0`, `https://log.example.com/changelog#v1-0-1` and
+`https://log.example.com/changelog#v2-0`, with three distinct guids, stores one item. The other two are dropped as "exact duplicates" on every poll that
 returns them, with no log line.
 
 The same rule keeps one item and collapses every later entry for any feed whose entry
@@ -152,13 +153,13 @@ Around the request, `_fetch_one` catches only `httpx.HTTPError` (`fetcher.py:228
 without `return_exceptions` (`fetcher.py:275`). `add_feed` validates nothing beyond
 non-empty (`api.py:195`).
 
-`add_feed("http://[::1/feed")` succeeds. The next `poll_feeds` that
-includes that feed raises `InvalidURL`, and that poll stores no item from any other feed.
-With a daily cron that polls every category, one such URL added through the MCP tool
-stops all ingest until it is removed with `remove_feed`. Deleting its entry
-from the YAML by hand is not enough, because the active row stays in the store
-(finding 7). This contradicts the
-"per-feed errors are isolated" rule in `CLAUDE.md` and the `Fetcher` docstring.
+`add_feed("http://[::1/feed")` succeeds. The next `poll_feeds` that includes that feed
+raises `InvalidURL`, and that poll stores no item from any other feed. With a daily cron
+that polls every category, one such URL added through the MCP tool stops all ingest
+until it is removed with `remove_feed`. Deleting its entry from the YAML by hand is not
+enough, because the active row stays in the store (finding 7), and `remove_feed` then
+finds nothing to remove, because it looks in the YAML first; the entry has to be put back
+before `remove_feed` works. This contradicts the "per-feed errors are isolated" rule in `CLAUDE.md` and the `Fetcher` docstring.
 
 Fix direction: catch `httpx.InvalidURL` and `ValueError` in `_fetch_one`, wrap
 `_guarded` so nothing escapes, and reject unparseable URLs in `add_feed`.
@@ -212,8 +213,8 @@ article under `security` only.
 
 - **Silent misrouting.** `categories: ai` becomes `['a', 'i']`. Nothing fails: polling,
   adding and removing feeds all carry on, the feed is filed under two one-letter
-  categories, and the next `add_feed`, or `remove_feed` that finds its feed, writes that
-  back to the YAML.
+  categories, and the next `add_feed`, or a `remove_feed` that removes a different feed,
+  writes that back to the YAML.
 - **Fatal errors.** `feeds:` with no entries raises `TypeError`, a bare-string entry
   raises `AttributeError`, and a numeric title raises a pydantic `ValidationError`. Each
   of these three stops `poll_feeds`, `add_feed` and `remove_feed`. The loader's
@@ -255,7 +256,8 @@ changed and the database unchanged.
 repo runs it on a schedule (`remove_feed` deletes one feed at a time, by URL). At review
 time 90 active feeds had five or more failures in a row, the worst 205; that measures
 the current streak of each, not that all 90 failed on every poll. `aib-reader fetch`
-exits 0 even when every feed fails (`cli.py:46-53`), so a cron cannot detect a total
+exits 0 even when every feed fails with an error the fetcher isolates, such as a timeout
+or an HTTP error (`cli.py:46-53`), so a cron cannot detect such a total
 outage from the exit status alone; the printed counts and the returned `PollSummary` do
 carry it. HTTP 429 counts toward the dead-feed threshold.
 
