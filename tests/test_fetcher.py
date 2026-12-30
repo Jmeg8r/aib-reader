@@ -144,3 +144,75 @@ async def test_fetch_many_isolates_one_bad_feed():
     results = {r.feed_id: r for r in await fetcher.fetch_many(feeds)}
     assert results["good"].ok and len(results["good"].items) == 2
     assert results["bad"].ok is False  # the batch survived the bad feed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "http://[::1/feed",  # httpx.InvalidURL (not an httpx.HTTPError)
+        "https://example.com:port/feed",  # httpx.InvalidURL
+        "ht!tp://x",  # ValueError from the request layer
+    ],
+)
+async def test_malformed_url_is_isolated_in_batch(bad_url):
+    fetcher = _fetcher(_serve(FIXTURES / "clean.xml"))
+    feeds = [
+        Feed(id="bad", url=bad_url),
+        Feed(id="good", url="https://good.example.com/rss"),
+    ]
+    results = {r.feed_id: r for r in await fetcher.fetch_many(feeds)}
+    assert len(results) == 2
+    assert results["bad"].ok is False
+    assert results["bad"].error
+    assert results["good"].ok is True
+    assert len(results["good"].items) == 2
+
+
+@pytest.mark.asyncio
+async def test_unexpected_error_in_one_feed_is_isolated():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "boom.example.com":
+            raise RuntimeError("transport exploded")
+        return httpx.Response(200, content=(FIXTURES / "clean.xml").read_bytes())
+
+    fetcher = _fetcher(handler)
+    feeds = [
+        Feed(id="boom", url="https://boom.example.com/rss"),
+        Feed(id="good", url="https://good.example.com/rss"),
+    ]
+    results = {r.feed_id: r for r in await fetcher.fetch_many(feeds)}
+    assert results["boom"].ok is False
+    assert "RuntimeError" in results["boom"].error
+    assert results["good"].ok is True
+    assert len(results["good"].items) == 2
+
+
+@pytest.mark.asyncio
+async def test_304_keeps_validators():
+    fetcher = _fetcher(lambda request: httpx.Response(304))
+    feed = Feed(
+        id="f1",
+        url="https://e.com/rss",
+        etag='"etag123"',
+        modified="Wed, 03 Jun 2026 10:00:00 GMT",
+    )
+    result = await fetcher.fetch_feed(feed)
+    assert result.not_modified
+    assert result.etag == '"etag123"'
+    assert result.modified == "Wed, 03 Jun 2026 10:00:00 GMT"
+
+
+@pytest.mark.asyncio
+async def test_304_prefers_validators_sent_with_the_304():
+    fetcher = _fetcher(lambda request: httpx.Response(304, headers={"ETag": '"new"'}))
+    feed = Feed(
+        id="f1",
+        url="https://e.com/rss",
+        etag='"old"',
+        modified="Wed, 03 Jun 2026 10:00:00 GMT",
+    )
+    result = await fetcher.fetch_feed(feed)
+    assert result.etag == '"new"'
+    # The 304 sent no Last-Modified, so the stored one is kept.
+    assert result.modified == "Wed, 03 Jun 2026 10:00:00 GMT"

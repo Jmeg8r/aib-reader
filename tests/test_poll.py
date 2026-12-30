@@ -123,6 +123,44 @@ def test_mark_processed_covers_survivor(patched):
     assert n == len(items)
 
 
+def test_poll_keeps_etag_across_304(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIB_READER_DB_PATH", str(tmp_path / "store.db"))
+    feeds_yaml = tmp_path / "feeds.yaml"
+    feeds_yaml.write_text(
+        "feeds:\n"
+        "  - url: https://etag.example.com/rss\n"
+        "    title: Etag\n"
+        "    categories: [AI World]\n"
+    )
+    monkeypatch.setenv("AIB_READER_FEEDS_CONFIG", str(feeds_yaml))
+
+    sent: list[str | None] = []
+
+    def route(request: httpx.Request) -> httpx.Response:
+        sent.append(request.headers.get("If-None-Match"))
+        if request.headers.get("If-None-Match") == '"v1"':
+            return httpx.Response(304)
+        return httpx.Response(
+            200, headers={"ETag": '"v1"'}, content=(FIXTURES / "clean.xml").read_bytes()
+        )
+
+    class _EtagFetcher(HttpxFetcher):
+        def __init__(self, **kw):
+            kw.pop("transport", None)
+            super().__init__(transport=httpx.MockTransport(route), **kw)
+
+    monkeypatch.setattr(api_mod, "HttpxFetcher", _EtagFetcher)
+
+    stored: list[str | None] = []
+    for _ in range(3):
+        poll_feeds()
+        stored.append(api_mod.list_feeds()[0].etag)
+
+    # Poll 1 is unconditional; polls 2 and 3 must both send the validator.
+    assert sent == [None, '"v1"', '"v1"']
+    assert stored == ['"v1"', '"v1"', '"v1"']
+
+
 # --- flood cap (pure unit) -------------------------------------------------
 
 
