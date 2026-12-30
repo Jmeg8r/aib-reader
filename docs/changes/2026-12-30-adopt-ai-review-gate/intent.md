@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: ASTGL-214
 source: conversation
-build: not-started
+build: done
 chatprd:
 chatprd_pushed_at:
 chatprd_pushed_sha256:
@@ -16,6 +16,13 @@ chatprd_review_attempts: 0
 risk: medium
 risk_reason: "a wrong install leaves every PR here unmergeable through forge-pr, which is today's state, or posts review verdicts from a gate that is not the reviewed one"
 touches:
+  - bin/review-pr.sh
+  - bin/blast-radius.py
+  - bin/gate-judge.py
+  - bin/gate-comment.jq
+  - .github/workflows/ai-review.yml
+  - pyproject.toml
+  - docs/changes/2026-12-30-adopt-ai-review-gate/
 ---
 # Intent: adopt the forge AI review gate in aib-reader
 
