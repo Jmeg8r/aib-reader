@@ -1,9 +1,9 @@
 ---
 change: 2026-12-30-fetch-isolation-and-304-validators
-status: draft
+status: accepted
 track: T1
 author: james
-accepted_by:
+accepted_by: claude
 linear: pending
 source: conversation
 build: not-started
