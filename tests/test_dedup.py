@@ -93,7 +93,7 @@ def test_different_numbers_are_different_stories(a, b):
 
 
 def test_publisher_ending_with_digits_still_matches():
-    """Names shaped like "9to5Mac" only. An ending such as "- News24" counts as a number."""
+    """The 9to5 sites only. An ending such as "- News24" counts as a different number."""
     title = "iOS 27 adds an all-new app to your iPhone’s Home Screen"
     assert is_same_story(title, f"{title.replace('’', chr(39))} - 9to5Mac")
 
@@ -105,7 +105,30 @@ def test_publisher_ending_with_digits_still_matches():
     ("Startup raises $10bn in new funding round", "Startup raises $15bn in new funding round"),
     ("Lions beat Bears 2 to 1 in the final", "Lions beat Bears 1 to 2 in the final"),
     ("新製品の発表会 12月14日", "新製品の発表会 12月15日"),
+    ("Cut to 2½%", "Cut to 2¼%"),
+    ("GDP +3.2%", "GDP -3.2%"),
+    ("GDP grows .5%", "GDP grows 5%"),
+    ("Tonight’s low: -12°C", "Tonight’s low: 12°C"),
+    ("Train journey cut to 2hr30min", "Train journey cut to 1hr45min"),
 ])
-def test_whole_numbers_are_compared_in_order(a, b):
+def test_words_with_digits_must_match_as_written(a, b):
     assert title_similarity(a, b) >= 80  # near-identical apart from the number
+    assert not is_same_story(a, b)
+
+
+@pytest.mark.parametrize("a,b", [
+    ("Apple launches iOS 27", "Apple launches iOS 27 - 9to5Mac"),
+    ("Pixel 12 is here", "Pixel 12 is here | 9to5Google.com"),
+])
+def test_9to5_site_name_is_ignored_on_short_titles(a, b):
+    assert is_same_story(a, b)
+
+
+def test_punctuation_around_a_number_does_not_split_a_story():
+    assert is_same_story("Best laptops of (2026), ranked by our testers", "Best laptops of 2026 ranked by our testers")
+
+
+@pytest.mark.parametrize("a,b", [("  ", "\t"), (" ", " "), ("- 9to5Mac", " - 9to5Mac")])
+def test_titles_with_nothing_to_compare_never_match(a, b):
+    assert title_similarity("  ", "\t") == 0.0
     assert not is_same_story(a, b)

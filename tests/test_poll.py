@@ -284,7 +284,7 @@ def test_same_feed_repeat_needs_both_publish_dates(tmp_path, ages):
     assert _visible(tmp_path, *entries) == ["i0", "i1"]
 
 
-def test_same_feed_titles_that_differ_only_when_casefolded_stay_visible(tmp_path):
+def test_same_feed_titles_that_casefold_to_the_same_text_stay_visible(tmp_path):
     hour = timedelta(hours=1)
     assert _visible(tmp_path, ("f1", "Neue Maße", hour), ("f1", "Neue Masse", hour)) == ["i0", "i1"]
 
@@ -293,3 +293,14 @@ def test_same_feed_repeat_accepts_naive_and_aware_dates():
     aware = Item(id="a", feed_id="f1", title="Further reading", published_at=NOW)
     naive = aware.model_copy(update={"id": "b", "published_at": NOW.replace(tzinfo=None)})
     assert api_mod._is_repeat(naive, aware)
+
+
+def test_same_feed_blank_titles_never_match():
+    blank = Item(id="a", feed_id="f1", title="  ", published_at=NOW)
+    assert not api_mod._is_repeat(blank.model_copy(update={"id": "b", "title": "\t"}), blank)
+
+
+def test_hiding_an_item_is_logged_with_both_titles(tmp_path, caplog):
+    with caplog.at_level("INFO", logger="aib_reader.api"):
+        _visible(tmp_path, ("f1", "Rust 1.100", timedelta(0)), ("f2", "RUST 1.100", timedelta(0)))
+    assert any("Rust 1.100" in m and "RUST 1.100" in m for m in caplog.messages)
