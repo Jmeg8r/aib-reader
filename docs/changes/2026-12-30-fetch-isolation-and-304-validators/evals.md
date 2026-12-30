@@ -1,7 +1,7 @@
 ---
 change: 2026-12-30-fetch-isolation-and-304-validators
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james
 risk: low
 note: Written 2026-12-30 before any code. Rows map to plan.md Proof lines. E1 is pinned to the red commit, which does not exist yet; its SHA is recorded in the PR description when it is made.
 ---
