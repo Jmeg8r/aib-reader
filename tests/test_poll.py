@@ -226,9 +226,9 @@ def test_flood_cap_noop_after_first_fetch():
 # --- which items count as repeats --------------------------------------------
 
 
-def _visible(tmp_path, *entries: tuple[str, str, timedelta]) -> list[str]:
+def _visible(tmp_path, *entries: tuple[str, str, timedelta | None]) -> list[str]:
     """Store (feed id, title, age) entries one batch at a time and return the ids of
-    the visible ones, named i0, i1, ... in the order given."""
+    the visible ones, named i0, i1, ... in the order given. No age: no publish date."""
     store = SqliteStore(tmp_path / "dedup.db")
     store.init_schema()
     feeds = {
@@ -237,7 +237,8 @@ def _visible(tmp_path, *entries: tuple[str, str, timedelta]) -> list[str]:
     }
     store.upsert_feeds(list(feeds.values()))
     for n, (fid, title, age) in enumerate(entries):
-        item = Item(id=f"i{n}", feed_id=fid, title=title, published_at=NOW - age, fetched_at=NOW)
+        published = None if age is None else NOW - age
+        item = Item(id=f"i{n}", feed_id=fid, title=title, published_at=published, fetched_at=NOW)
         _store_with_dedup(store, feeds[fid], [item])
     return sorted(it.id for it in store.recent_items(since=NOW - timedelta(days=3), limit=50))
 
@@ -274,3 +275,21 @@ def test_cross_feed_repeat_still_hidden(tmp_path):
         ("f1", title.replace("Burnham", "Andy Burnham"), timedelta(hours=30)),
         ("f2", title, timedelta(0)),
     ) == ["i0"]
+
+
+@pytest.mark.parametrize("ages", [(None, None), (timedelta(0), None), (None, timedelta(0))])
+def test_same_feed_repeat_needs_both_publish_dates(tmp_path, ages):
+    # Every entry in one response shares a fetch time, so it says nothing about closeness.
+    entries = [("f1", "Further reading", age) for age in ages]
+    assert _visible(tmp_path, *entries) == ["i0", "i1"]
+
+
+def test_same_feed_titles_that_differ_only_when_casefolded_stay_visible(tmp_path):
+    hour = timedelta(hours=1)
+    assert _visible(tmp_path, ("f1", "Neue Maße", hour), ("f1", "Neue Masse", hour)) == ["i0", "i1"]
+
+
+def test_same_feed_repeat_accepts_naive_and_aware_dates():
+    aware = Item(id="a", feed_id="f1", title="Further reading", published_at=NOW)
+    naive = aware.model_copy(update={"id": "b", "published_at": NOW.replace(tzinfo=None)})
+    assert api_mod._is_repeat(naive, aware)

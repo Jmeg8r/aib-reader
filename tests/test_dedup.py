@@ -70,6 +70,7 @@ def test_canonical_url_does_not_raise_on_unparseable_port():
     ("Muse Spark 1.3", "[AINews] Muse Spark 1.3 matches GPT-5.6-Sol, confirming a new lab"),
 ])
 def test_extra_words_make_a_different_story(a, b):
+    """A short title inside a much longer one. One extra word can still match (see above)."""
     assert not is_same_story(a, b)
     assert not is_same_story(b, a)
 
@@ -92,5 +93,19 @@ def test_different_numbers_are_different_stories(a, b):
 
 
 def test_publisher_ending_with_digits_still_matches():
+    """Names shaped like "9to5Mac" only. An ending such as "- News24" counts as a number."""
     title = "iOS 27 adds an all-new app to your iPhone’s Home Screen"
     assert is_same_story(title, f"{title.replace('’', chr(39))} - 9to5Mac")
+
+
+@pytest.mark.parametrize("a,b", [
+    ("US GDP up 3.2%", "US GDP up 2.3%"),
+    ("OpenSSL 3.2.1 released", "OpenSSL 3.1.2 released"),
+    ("Cut to 2½%", "Cut to 3½%"),
+    ("Startup raises $10bn in new funding round", "Startup raises $15bn in new funding round"),
+    ("Lions beat Bears 2 to 1 in the final", "Lions beat Bears 1 to 2 in the final"),
+    ("新製品の発表会 12月14日", "新製品の発表会 12月15日"),
+])
+def test_whole_numbers_are_compared_in_order(a, b):
+    assert title_similarity(a, b) >= 80  # near-identical apart from the number
+    assert not is_same_story(a, b)
