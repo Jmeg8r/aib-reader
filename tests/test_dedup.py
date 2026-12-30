@@ -52,3 +52,8 @@ def test_title_similarity_and_same_story():
 @pytest.mark.parametrize("a,b", [(None, "x"), ("x", None), (None, None)])
 def test_title_similarity_handles_none(a, b):
     assert title_similarity(a, b) == 0.0
+
+
+def test_canonical_url_does_not_raise_on_unparseable_port():
+    # urlsplit accepts this; reading .port is what raises ValueError.
+    assert canonical_url("https://example.com:port/feed") == "https://example.com:port/feed"

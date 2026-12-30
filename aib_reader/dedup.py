@@ -71,10 +71,19 @@ def canonical_url(url: str) -> str:
     if host.startswith("www."):
         host = host[4:]
 
+    # WHY the guard: urlsplit accepts "host:port" with a non-numeric or
+    # out-of-range port and only raises ValueError when .port is read. This
+    # function is documented as total, and feed ids are derived from it while
+    # loading feeds.yaml, so a raise here aborted every poll.
+    try:
+        port = parts.port
+    except ValueError:
+        return url.strip()
+
     # Drop default ports.
     netloc = host
-    if parts.port and not ((scheme == "http" and parts.port == 80) or (scheme == "https" and parts.port == 443)):
-        netloc = f"{host}:{parts.port}"
+    if port and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+        netloc = f"{host}:{port}"
 
     path = parts.path or "/"
     if len(path) > 1 and path.endswith("/"):
