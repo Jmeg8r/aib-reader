@@ -53,7 +53,7 @@ def test_recent_items_reorders_args_to_library(monkeypatch):
         return [Item(id="i1", feed_id="f1", title="x")]
 
     monkeypatch.setattr(mcp_server.api, "fetch_recent_items", fake)
-    # MCP signature is (limit, since, category) — the intentional ergonomic reorder.
+    # MCP signature is (limit, since, category, exclude_processed_by) — the intentional ergonomic reorder.
     out = mcp_server.recent_items(limit=10, since="7d", category="AI World")
     assert captured == {
         "since": "7d", "limit": 10, "category": "AI World", "exclude_processed_by": None
@@ -71,6 +71,22 @@ def test_recent_items_passes_exclude_processed_by(monkeypatch):
     monkeypatch.setattr(mcp_server.api, "fetch_recent_items", fake)
     assert mcp_server.recent_items(exclude_processed_by="aib-pipeline") == []
     assert captured["exclude_processed_by"] == "aib-pipeline"
+
+
+def test_registered_tool_passes_exclude_processed_by(monkeypatch):
+    # Through the SDK, as a client calls it, not the bare Python function. The SDK reads
+    # the text "null" in any optional argument as JSON null; the tool's description says so.
+    received = []
+
+    def fake(**kwargs):
+        received.append(kwargs["exclude_processed_by"])
+        return []
+
+    monkeypatch.setattr(mcp_server.api, "fetch_recent_items", fake)
+    for sent in ("aib-pipeline", None, "null"):
+        asyncio.run(mcp_server.mcp.call_tool("recent_items", {"exclude_processed_by": sent}))
+    assert received == ["aib-pipeline", None, None]
+    assert '"null"' in mcp_server.recent_items.__doc__
 
 
 def test_search_items_delegates(monkeypatch):

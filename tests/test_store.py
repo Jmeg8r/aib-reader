@@ -211,6 +211,9 @@ def test_exclude_processed_hides_only_that_consumers_items(two_items):
 
 
 def test_exclude_processed_with_category(two_items):
+    # An unprocessed item elsewhere: the category filter must still leave it out.
+    two_items.upsert_feeds([Feed(id="f2", url="https://p.com/rss", categories=["Politics"])])
+    two_items.add_item(_item("politics", "f2", "Politics story", published=NOW))
     two_items.mark_processed(["newer"], consumer="aib-pipeline")
     for consumer, expected in (("aib-pipeline", ["older"]), ("updatekit", ["newer", "older"])):
         items = two_items.recent_items(
@@ -235,6 +238,11 @@ def test_exclude_processed_covers_duplicate_group(two_items):
     two_items.assign_survivor("dup", "newer")
     items = two_items.recent_items(since=SINCE, limit=50, exclude_processed_by="aib-pipeline")
     assert _ids(items) == ["older"]
+
+
+def test_exclude_processed_refuses_an_empty_name(two_items):
+    with pytest.raises(ValueError, match="exclude_processed_by"):
+        two_items.recent_items(since=SINCE, limit=50, exclude_processed_by="")
 
 
 def test_processed_items_are_returned_by_default(two_items):

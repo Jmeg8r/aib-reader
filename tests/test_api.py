@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from pydantic import ValidationError
 
-from aib_reader import fetch_recent_items, mark_processed
+from aib_reader import RecentItemsQuery, fetch_recent_items, mark_processed
 from aib_reader._time import now_utc
 from aib_reader.models import Feed, Item
 from aib_reader.store.sqlite import SqliteStore
@@ -38,3 +39,12 @@ def test_fetch_leaves_out_processed_items(seeded):
 def test_empty_consumer_is_refused(seeded):
     with pytest.raises(ValueError, match="exclude_processed_by"):
         fetch_recent_items(since="24h", exclude_processed_by="")
+
+
+def test_query_model_carries_exclude_processed_by(seeded):
+    mark_processed(["newer"], consumer="aib-pipeline")
+    query = RecentItemsQuery(exclude_processed_by="aib-pipeline")
+    assert [it.id for it in fetch_recent_items(**query.model_dump())] == ["older"]
+    assert RecentItemsQuery().exclude_processed_by is None
+    with pytest.raises(ValidationError):
+        RecentItemsQuery(exclude_processed_by="")
