@@ -1,7 +1,7 @@
 ---
 change: 2026-12-30-adopt-ai-review-gate
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-30, in conversation ("Accept evals", after the reopen)
 risk: medium
 note: reopened 2026-12-30 after Codex round 1 on PR 12 (E5 rewritten to run the kit's own extraction with the workflow's patterns; E2 and E13 reworded; first accepted at e16ac27); written 2026-12-30 before any kit file was committed; rows map to spec R1 to R6; E1 is pinned to sovereign-forge 928af50a54698f1fa762991020bcde7e1067a0ce and E3 to project-template 517b6b1
 ---
