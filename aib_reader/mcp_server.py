@@ -32,10 +32,22 @@ def list_feeds() -> list[dict]:
 
 
 @mcp.tool()
-def recent_items(limit: int = 100, since: str = "24h", category: str | None = None) -> list[dict]:
-    """Newest-first, dedupped recent items. ``since`` = '24h'/'7d'/'2w' or ISO-8601."""
-    log.info("mcp:recent_items since=%s limit=%s category=%s", since, limit, category)
-    return [i.model_dump(mode="json") for i in api.fetch_recent_items(since=since, limit=limit, category=category)]
+def recent_items(
+    limit: int = 100,
+    since: str = "24h",
+    category: str | None = None,
+    exclude_processed_by: str | None = None,
+) -> list[dict]:
+    """Newest-first, dedupped recent items. ``since`` = '24h'/'7d'/'2w' or ISO-8601.
+    ``exclude_processed_by`` leaves out items that consumer has marked processed."""
+    log.info(
+        "mcp:recent_items since=%s limit=%s category=%s exclude_processed_by=%s",
+        since, limit, category, exclude_processed_by,
+    )
+    items = api.fetch_recent_items(
+        since=since, limit=limit, category=category, exclude_processed_by=exclude_processed_by
+    )
+    return [i.model_dump(mode="json") for i in items]
 
 
 @mcp.tool()
