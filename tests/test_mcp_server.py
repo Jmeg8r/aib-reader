@@ -74,8 +74,8 @@ def test_recent_items_passes_exclude_processed_by(monkeypatch):
 
 
 def test_registered_tool_passes_exclude_processed_by(monkeypatch):
-    # Through the SDK, as a client calls it, not the bare Python function. The SDK reads
-    # the text "null" in any optional argument as JSON null; the tool's description says so.
+    # Through the SDK, as a client calls it, not the bare Python function. The SDK parses
+    # text sent to an optional argument as JSON, which would turn the name "null" into None.
     received = []
 
     def fake(**kwargs):
@@ -83,10 +83,22 @@ def test_registered_tool_passes_exclude_processed_by(monkeypatch):
         return []
 
     monkeypatch.setattr(mcp_server.api, "fetch_recent_items", fake)
-    for sent in ("aib-pipeline", None, "null"):
-        asyncio.run(mcp_server.mcp.call_tool("recent_items", {"exclude_processed_by": sent}))
-    assert received == ["aib-pipeline", None, None]
-    assert '"null"' in mcp_server.recent_items.__doc__
+    for arguments in (
+        {"exclude_processed_by": "aib-pipeline"},
+        {"exclude_processed_by": "null"},
+        {"exclude_processed_by": None},
+        {},
+    ):
+        asyncio.run(mcp_server.mcp.call_tool("recent_items", arguments))
+    assert received == ["aib-pipeline", "null", None, None]
+
+
+def test_exclude_processed_by_is_an_optional_string_in_the_schema():
+    tools = {t.name: t for t in asyncio.run(mcp_server.mcp.list_tools())}
+    schema = tools["recent_items"].inputSchema
+    types = {o["type"] for o in schema["properties"]["exclude_processed_by"]["anyOf"]}
+    assert types == {"string", "null"}
+    assert "exclude_processed_by" not in schema.get("required", [])
 
 
 def test_search_items_delegates(monkeypatch):
