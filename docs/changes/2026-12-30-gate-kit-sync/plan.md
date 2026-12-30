@@ -21,11 +21,16 @@ The 13 kit paths in spec R1, `.gitignore`, and this folder.
 4. With the tree clean, run E1 to E8.
 5. Push, open the PR with `forge-pr create`, wait for the forge status (E9), run the
    attacker-style Codex review (E10) and post it verbatim.
-6. Before the merge: compare `origin/main` with the commit E1 to E8 ran on. Merge with
-   `forge-pr merge`.
-7. After the merge: with James's yes, back up and remove the untracked kit files in the
-   main checkout by explicit list, then pull there. Run E11. Close PR 6 as superseded.
-   Merge `origin/main` into PR 10 so it gets a CI status, then merge it.
+6. Before the merge: compare `origin/main` with the commit E1 to E8 ran on. This PR
+   cannot merge through `forge-pr` until the repo has the forge AI review gate, because
+   `forge-pr merge` requires that gate's verdict at the head. It waits for the gate
+   adoption change; whether it then merges through `forge-pr` or by James in the forge
+   web UI is decided in that change. It is never merged around the gate from a session.
+7. After the merge: with James's yes, in the main checkout, back up and remove the
+   untracked kit files by explicit list and restore the tracked `.gitignore` to its
+   committed state (spec C2), then pull there. Run E11, which makes a commit and a push
+   from a fresh worktree after `uv sync --all-extras`. Close PR 6 as superseded. Merge
+   `origin/main` into PR 10 and PR 9 so each gets a CI status.
 
 ## Risks
 - A partial copy blocks every commit. E1 checks all 13 files; the copy is one commit.
@@ -46,3 +51,16 @@ E1 to E11.
 - Committing the untracked files from the main checkout. They match neither PR nor the
   kit at `66e27a2`.
 - Running `10-repo-init.sh`. See spec C4.
+
+## Deviations
+
+- Codex review round 1 (commit 1e566bb) found four P2 and five P3. Changed in response:
+  the merge step (6) no longer claims `forge-pr merge` will work with this kit alone; the
+  cleanup step (7) covers the uncommitted `.gitignore` edit in the main checkout, PR 9,
+  and dependencies in a fresh worktree; spec C1 records the `request_changes_workflow`
+  loss and James's decision; spec C8 and C9 are new.
+- evals.md was reopened as a draft for the same review: E4 failed when run as written
+  (basic regular expression with literal pipes) and could pass on a grep error; E3 could
+  pass with existing ignore lines deleted; E6 left out the size gate's negative control.
+  The E4 result reported before the review came from a differently quoted copy of the
+  command, not from the row. Rows are now run by parsing the file itself.

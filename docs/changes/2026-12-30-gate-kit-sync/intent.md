@@ -55,7 +55,8 @@ forge, and commits in any worktree run the kit's gates.
 
 ## Affected users and systems
 - Every commit and push in this repo, in every worktree (lefthook pre-commit and pre-push).
-- Forge CI for every PR here, including PR 10 and PR 9.
+- Forge CI for every PR here once its branch contains this change. An open PR (9, 10)
+  gets a status only after `origin/main` is merged into its branch.
 - The main checkout at `/Volumes/Projects/Repositories/aib-reader`, which holds untracked
   kit files at the paths this change tracks.
 
@@ -70,6 +71,8 @@ forge, and commits in any worktree run the kit's gates.
 
 ## Out of scope
 - The forge AI review gate (`ai-review.yml`, `bin/review-pr.sh`) from sovereign-forge.
+  `forge-pr merge` needs its verdict as well as green CI, so this change alone does not
+  make any PR here mergeable through `forge-pr`; adopting that gate is the next change.
 - Running the kit provisioner's hook reinstall or any GitHub-side setup (app grant, repo
   settings, rulesets).
 - Any change to the kit itself, or repo-specific edits to kit files.

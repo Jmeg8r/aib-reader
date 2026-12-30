@@ -19,13 +19,22 @@ chatprd_review_attempts: 0
 
 **C1. The kit replaces this repo's `.coderabbit.yaml`.** `main` has a 12-line policy file
 (assertive profile, request-changes workflow, auto review). The kit template is 201 lines.
-*Ruling:* take the kit's file, as PR 8 did. The repo's file has no repo-specific rule the
-template lacks a setting for; the kit is the fleet standard.
+The repo's file sets `request_changes_workflow: true`, added on purpose in commit
+`2e9c936` so CodeRabbit withholds approval until its comments are resolved; the kit
+template sets it to `false`. An earlier draft of this spec said the local file had no
+repo-specific rule, which was wrong (Codex round 1 on PR 11). *Ruling:* take the kit's
+file and accept the loss of that setting. James chose this on 2026-12-30 ("Take the kit
+default") after being shown the difference. Any conversation-resolution rule on GitHub is
+separate and unchanged.
 
 **C2. Untracked kit files in the main checkout sit at the tracked paths.** After the
 merge, a pull in that checkout fails with "untracked working tree files would be
-overwritten". *Ruling:* out of scope here; back up and remove them, by explicit list, on
-James's yes, before the main checkout pulls. This change does not touch that checkout.
+overwritten". That checkout also has an uncommitted edit to the tracked `.gitignore`: four of the five
+kit lines (all but `lefthook-local.yml`), which blocks the pull the same way. *Ruling:*
+out of scope here; on James's yes, back up and remove the untracked files by explicit
+list, and restore `.gitignore` there to its committed state once a diff shows the edit is
+only those four lines, before the main checkout pulls. This change does not touch that
+checkout.
 
 **C3. The workflow lands in `.github/workflows`.** The kit's provisioner writes to
 `.forgejo/workflows` only when that directory already exists; this repo has neither.
@@ -49,6 +58,18 @@ kit copy checked by hash; an attacker-style Codex review covers the change (E10)
 **C7. `node-gates.sh` is new since PR 8 and this repo has no Node code.** It is part of
 the kit's required script list and `lefthook.yml` calls it. *Ruling:* include it; leaving
 it out would break the atomic set.
+
+**C8. The kit's gitleaks config skips this repo's four feed fixtures.** Its global
+allowlist excludes the three RSS XML files under `tests/fixtures/feeds/` and
+`tests/fixtures/sample.opml`, and the binary scanner does not cover those extensions.
+This repo keeps personal feed exports out of git, so a fixture is where one could slip
+in. *Ruling:* accept for this change, which adds no fixture; a PR that changes a fixture
+needs its content read by the reviewer, since the scanner will not.
+
+**C9. A fresh worktree needs its dependencies before a push.** The pre-push tests step
+falls back to a `pytest` on `PATH` when the worktree has no `.venv`; that one lacks the
+project's dependencies and fails collection. *Ruling:* run `uv sync --all-extras` in a
+new worktree before the first push. E11 covers a commit and a push.
 
 ## Requirements
 - **R1.** These 13 paths exist and each equals its kit template at `66e27a2` by blob
