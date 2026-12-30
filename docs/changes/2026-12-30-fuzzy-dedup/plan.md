@@ -70,5 +70,8 @@ repeat that must stay hidden, tests before code, lint and the whole suite.
   compared before any clean-up.
 - **Round 8:** the wording said "digit", but the code checks any numeric character. The wording
   changed and a test with "½" was added. The rule did not change.
+- **Round 9:** a docstring said titles are compared only with recent items in the same category.
+  Survivors added earlier in the same call are compared too. That was already so before this
+  change, so the wording was corrected and tests were added. The rule did not change.
 
 The steps above describe the rule after all of these. `evals.md` did not change.

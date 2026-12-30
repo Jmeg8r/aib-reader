@@ -269,6 +269,34 @@ def test_same_feed_repeat_visible_past_12_hours(tmp_path: Path):
     ) == ["i0", "i1"]
 
 
+def _survivors_of_one_batch(tmp_path: Path, categories: list[str], ages: list[int]) -> list[str]:
+    """Store same-titled items of one feed, aged in hours, in a single call. Return the id
+    of the item each one points at: its own id when it is visible."""
+    store = SqliteStore(tmp_path / "dedup.db")
+    store.init_schema()
+    feed = Feed(id="f1", url="https://f1.example.com/rss", categories=categories)
+    store.upsert_feeds([feed])
+    batch = [
+        Item(id=f"i{n}", feed_id="f1", title="Further reading", published_at=NOW - timedelta(hours=h), fetched_at=NOW)
+        for n, h in enumerate(ages)
+    ]
+    _store_with_dedup(store, feed, batch)
+    rows = store.connect().execute("SELECT canonical_item_id FROM items ORDER BY id")
+    return [r[0] for r in rows]
+
+
+def test_hidden_item_in_a_batch_does_not_hide_the_next_one(tmp_path: Path):
+    """i2 is 12 hours from i1 but 24 from i0. i1 is hidden, so it cannot hide i2."""
+    assert _survivors_of_one_batch(tmp_path, ["News"], [0, 12, 24]) == ["i0", "i0", "i2"]
+
+
+@pytest.mark.parametrize("categories,ages", [([], [1, 2]), (["News"], [144, 145])])
+def test_batch_repeat_is_hidden_without_a_category_or_when_old(
+    tmp_path: Path, categories: list[str], ages: list[int]
+):
+    assert _survivors_of_one_batch(tmp_path, categories, ages) == ["i0", "i0"]
+
+
 def test_cross_feed_repeat_still_hidden(tmp_path: Path):
     title = "Burnham and Macron to meet as Bayeux Tapestry unveiled"
     assert _visible(
