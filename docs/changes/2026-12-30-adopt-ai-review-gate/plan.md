@@ -16,8 +16,8 @@ linear: ASTGL-214
    `AI_REVIEW_ENABLED` is `true` on the forge repo (E9).
 2. Copy the four kit files with `git -C ~/Projects/sovereign-forge show <sha>:bin/<file>`
    at the pinned commit and set their modes to match. Copy the workflow from
-   project-template at `517b6b1`, replace its header comment and the two `STANDARDS_`
-   values, and add the lint exclusion.
+   project-template at `517b6b1`, replace its header comment, the comment above the
+   `STANDARDS_` values and those two values, and add the lint exclusion.
 3. Commit all of it as one commit. Update `build:` and `touches:` in the intent.
 4. On a clean tree, run E1 to E8 by parsing `evals.md`, not from a retyped copy.
 5. Push, open the PR with `forge-pr create`, run the attacker-style Codex review (E10)
@@ -48,3 +48,13 @@ E1 to E13.
 - Merging PR 10 and PR 11 by hand and skipping the gate: every later PR would hit the same
   block.
 - Editing the kit's Python to satisfy the linter: breaks byte identity.
+
+## Deviations
+
+- Codex review round 1 (commit 93876a0) found that E5 could pass while the gate would
+  extract zero standards, or unintended ones: it checked only the begin pattern and ran
+  its own awk with fixed boundaries. evals.md was reopened; E5 now takes the extraction
+  statement out of `bin/review-pr.sh`, feeds it the two patterns read from the workflow,
+  and compares the result with the six standards measured on 2026-12-30. E2 and E13 were
+  reworded to claim only what they check. Two workflow comments were corrected: what
+  differs from the reference file, and that `secret-scan.yml` arrives with PR 11.

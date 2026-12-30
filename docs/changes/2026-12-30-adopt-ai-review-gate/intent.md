@@ -50,8 +50,8 @@ review broker, and merges through `forge-pr`.
 - The four kit files are byte-identical copies from sovereign-forge at a pinned commit and
   are never edited here.
 - The workflow is copied from a consumer that `check-gate-kit.sh` reports CURRENT
-  (project-template at `517b6b1`); only its header comment and the two standards values
-  change.
+  (project-template at `517b6b1`); only its header comment, the comment above the
+  standards values and those two values change.
 - The review runs on `runs-on: arm64` and does nothing on github.com.
 - Credentials and repo variables are James's: the `BROKER_TOKEN` secret (James,
   2026-12-30: "it already has the token") and the `AI_REVIEW_ENABLED` variable, which the
