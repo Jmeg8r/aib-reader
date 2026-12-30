@@ -225,12 +225,25 @@ class HttpxFetcher:
 
         try:
             resp = await client.get(request_url, headers=headers)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+            # WHY the two extra types: a malformed feed URL raises httpx.InvalidURL
+            # or ValueError before any request is sent, and neither is an
+            # httpx.HTTPError. Uncaught, one bad URL aborted the whole batch.
             return FetchResult(feed_id=feed.id, ok=False, error=f"{type(exc).__name__}: {exc}")
 
         if resp.status_code == 304:
             log.debug("feed %s not modified (304)", feed.title or feed.url)
-            return FetchResult(feed_id=feed.id, ok=True, status=304, not_modified=True)
+            # WHY echo the validators: the caller stores whatever this result
+            # carries, so an empty 304 result cleared them and made the next
+            # poll unconditional. A 304 may also send fresh validators.
+            return FetchResult(
+                feed_id=feed.id,
+                ok=True,
+                status=304,
+                not_modified=True,
+                etag=resp.headers.get("ETag") or feed.etag,
+                modified=resp.headers.get("Last-Modified") or feed.modified,
+            )
 
         if resp.status_code >= 400:
             return FetchResult(
@@ -270,6 +283,15 @@ class HttpxFetcher:
 
             async def _guarded(feed: Feed) -> FetchResult:
                 async with sem:
-                    return await self._fetch_one(feed, client)
+                    try:
+                        return await self._fetch_one(feed, client)
+                    except Exception as exc:  # per-feed isolation boundary
+                        # WHY a catch-all here: one feed must never abort the
+                        # batch. Logged with its traceback, then reported as a
+                        # failed feed so it shows up in `doctor`.
+                        log.exception("unexpected error fetching feed %s", feed.url)
+                        return FetchResult(
+                            feed_id=feed.id, ok=False, error=f"{type(exc).__name__}: {exc}"
+                        )
 
             return await asyncio.gather(*(_guarded(f) for f in feeds))
