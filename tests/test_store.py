@@ -182,3 +182,61 @@ def test_mark_processed_is_consumer_scoped(store):
     assert store.mark_processed(["i1"], consumer="aib-pipeline") == 0  # idempotent
     # A different consumer is unaffected — its own cursor write still counts.
     assert store.mark_processed(["i1"], consumer="updatekit") == 1
+
+
+# --- leaving out processed items ------------------------------------------
+
+SINCE = NOW - timedelta(days=1)
+
+
+@pytest.fixture
+def two_items(store):
+    """A newer and an older item, both in AI World."""
+    store.upsert_feeds([Feed(id="f1", url="https://e.com/rss", categories=["AI World"])])
+    store.add_item(_item("newer", "f1", "Newer story", published=NOW))
+    store.add_item(_item("older", "f1", "Older story", published=NOW - timedelta(hours=2)))
+    return store
+
+
+def _ids(items):
+    return [it.id for it in items]
+
+
+def test_exclude_processed_hides_only_that_consumers_items(two_items):
+    two_items.mark_processed(["newer"], consumer="aib-pipeline")
+    mine = two_items.recent_items(since=SINCE, limit=50, exclude_processed_by="aib-pipeline")
+    other = two_items.recent_items(since=SINCE, limit=50, exclude_processed_by="updatekit")
+    assert _ids(mine) == ["older"]
+    assert _ids(other) == ["newer", "older"]
+
+
+def test_exclude_processed_with_category(two_items):
+    two_items.mark_processed(["newer"], consumer="aib-pipeline")
+    for consumer, expected in (("aib-pipeline", ["older"]), ("updatekit", ["newer", "older"])):
+        items = two_items.recent_items(
+            since=SINCE, limit=50, category="AI World", exclude_processed_by=consumer
+        )
+        assert _ids(items) == expected
+
+
+def test_exclude_processed_applies_before_limit(two_items):
+    two_items.mark_processed(["newer"], consumer="aib-pipeline")
+    for category in (None, "AI World"):
+        items = two_items.recent_items(
+            since=SINCE, limit=1, category=category, exclude_processed_by="aib-pipeline"
+        )
+        assert _ids(items) == ["older"]
+
+
+def test_exclude_processed_covers_duplicate_group(two_items):
+    two_items.mark_processed(["newer"], consumer="aib-pipeline")
+    # A duplicate that arrives after the mark must not bring the story back.
+    two_items.add_item(_item("dup", "f1", "Newer story, again", published=NOW))
+    two_items.assign_survivor("dup", "newer")
+    items = two_items.recent_items(since=SINCE, limit=50, exclude_processed_by="aib-pipeline")
+    assert _ids(items) == ["older"]
+
+
+def test_processed_items_are_returned_by_default(two_items):
+    two_items.mark_processed(["newer"], consumer="aib-pipeline")
+    assert _ids(two_items.recent_items(since=SINCE, limit=50)) == ["newer", "older"]

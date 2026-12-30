@@ -45,15 +45,32 @@ def test_list_feeds_delegates_and_returns_json(monkeypatch):
 def test_recent_items_reorders_args_to_library(monkeypatch):
     captured = {}
 
-    def fake(since, limit, category):  # library signature: (since, limit, category)
-        captured.update(since=since, limit=limit, category=category)
+    # library signature: (since, limit, category, exclude_processed_by)
+    def fake(since, limit, category, exclude_processed_by):
+        captured.update(
+            since=since, limit=limit, category=category, exclude_processed_by=exclude_processed_by
+        )
         return [Item(id="i1", feed_id="f1", title="x")]
 
     monkeypatch.setattr(mcp_server.api, "fetch_recent_items", fake)
     # MCP signature is (limit, since, category) — the intentional ergonomic reorder.
     out = mcp_server.recent_items(limit=10, since="7d", category="AI World")
-    assert captured == {"since": "7d", "limit": 10, "category": "AI World"}
+    assert captured == {
+        "since": "7d", "limit": 10, "category": "AI World", "exclude_processed_by": None
+    }
     assert isinstance(out, list) and isinstance(out[0], dict) and out[0]["id"] == "i1"
+
+
+def test_recent_items_passes_exclude_processed_by(monkeypatch):
+    captured = {}
+
+    def fake(**kwargs):
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr(mcp_server.api, "fetch_recent_items", fake)
+    assert mcp_server.recent_items(exclude_processed_by="aib-pipeline") == []
+    assert captured["exclude_processed_by"] == "aib-pipeline"
 
 
 def test_search_items_delegates(monkeypatch):
