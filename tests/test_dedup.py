@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from aib_reader.dedup import canonical_url, content_hash, is_same_story, title_similarity
+from aib_reader.dedup import (
+    FUZZY_TITLE_THRESHOLD,
+    canonical_url,
+    content_hash,
+    is_same_story,
+    title_similarity,
+)
 
 
 def test_canonical_url_strips_tracking_and_www():
@@ -57,3 +63,34 @@ def test_title_similarity_handles_none(a, b):
 def test_canonical_url_does_not_raise_on_unparseable_port():
     # urlsplit accepts this; reading .port is what raises ValueError.
     assert canonical_url("https://example.com:port/feed") == "https://example.com:port/feed"
+
+
+@pytest.mark.parametrize("a,b", [
+    ("D-Day", "My Parents and D-Day"),
+    ("Muse Spark 1.3", "[AINews] Muse Spark 1.3 matches GPT-5.6-Sol, confirming a new lab"),
+])
+def test_extra_words_make_a_different_story(a, b):
+    assert not is_same_story(a, b)
+    assert not is_same_story(b, a)
+
+
+def test_same_story_threshold_is_85():
+    # 85.7: just over the limit.
+    assert is_same_story("aaaaaa bbbbbbb", "aaaaaa bbbbbcc") is True
+    # 84.6: just under the limit.
+    assert is_same_story("aaaaaa bbbbbb", "aaaaaa bbbbcc") is False
+    assert FUZZY_TITLE_THRESHOLD == 85
+
+
+@pytest.mark.parametrize("a,b", [
+    ("ALAS-2025-1983 (important): kernel", "ALAS-2025-1977 (important): kernel"),
+    ("Wordle today: Answer, hints for July 2, 2026", "Wordle today: Answer, hints for July 1, 2026"),
+    ("Upgrading the agent platform to v2", "Upgrading the agent platform to v3"),
+])
+def test_different_numbers_are_different_stories(a, b):
+    assert not is_same_story(a, b)
+
+
+def test_publisher_ending_with_digits_still_matches():
+    title = "iOS 27 adds an all-new app to your iPhone’s Home Screen"
+    assert is_same_story(title, f"{title.replace('’', chr(39))} - 9to5Mac")

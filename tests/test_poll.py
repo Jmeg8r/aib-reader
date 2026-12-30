@@ -15,9 +15,10 @@ import aib_reader._time as time_mod
 import aib_reader.api as api_mod
 import aib_reader.fetcher as fetcher_mod
 import aib_reader.store.sqlite as sqlite_mod
-from aib_reader.api import _flood_cap, poll_feeds
+from aib_reader.api import _flood_cap, _store_with_dedup, poll_feeds
 from aib_reader.fetcher import HttpxFetcher
-from aib_reader.models import Item
+from aib_reader.models import Feed, Item
+from aib_reader.store.sqlite import SqliteStore
 
 FIXTURES = Path(__file__).parent / "fixtures" / "feeds"
 NOW = datetime(2026, 6, 3, 12, 0, tzinfo=timezone.utc)
@@ -220,3 +221,56 @@ def test_flood_cap_drops_old_on_first_fetch():
 def test_flood_cap_noop_after_first_fetch():
     items = [_it("ancient", NOW - timedelta(days=400))]
     assert _flood_cap(items, is_first_fetch=False, horizon_days=14) == items
+
+
+# --- which items count as repeats --------------------------------------------
+
+
+def _visible(tmp_path, *entries: tuple[str, str, timedelta]) -> list[str]:
+    """Store (feed id, title, age) entries one batch at a time and return the ids of
+    the visible ones, named i0, i1, ... in the order given."""
+    store = SqliteStore(tmp_path / "dedup.db")
+    store.init_schema()
+    feeds = {
+        fid: Feed(id=fid, url=f"https://{fid}.example.com/rss", categories=["News"])
+        for fid in {e[0] for e in entries}
+    }
+    store.upsert_feeds(list(feeds.values()))
+    for n, (fid, title, age) in enumerate(entries):
+        item = Item(id=f"i{n}", feed_id=fid, title=title, published_at=NOW - age, fetched_at=NOW)
+        _store_with_dedup(store, feeds[fid], [item])
+    return sorted(it.id for it in store.recent_items(since=NOW - timedelta(days=3), limit=50))
+
+
+def test_same_feed_similar_titles_all_stay_visible(tmp_path):
+    ending = "Products Could Allow for Arbitrary Code Execution"
+    hour = timedelta(hours=1)
+    assert _visible(
+        tmp_path,
+        ("f1", f"Multiple Vulnerabilities in Fortinet {ending}", hour),
+        ("f1", f"Multiple Vulnerabilities in SAP {ending}", hour),
+        ("f1", f"Multiple Vulnerabilities in Mozilla {ending}", hour),
+    ) == ["i0", "i1", "i2"]
+
+
+def test_same_feed_repeat_hidden_at_12_hours(tmp_path):
+    assert _visible(
+        tmp_path, ("f1", "Further reading", timedelta(hours=12)), ("f1", "Further reading", timedelta(0))
+    ) == ["i0"]
+
+
+def test_same_feed_repeat_visible_past_12_hours(tmp_path):
+    assert _visible(
+        tmp_path,
+        ("f1", "Further reading", timedelta(hours=12, minutes=1)),
+        ("f1", "Further reading", timedelta(0)),
+    ) == ["i0", "i1"]
+
+
+def test_cross_feed_repeat_still_hidden(tmp_path):
+    title = "Burnham and Macron to meet as Bayeux Tapestry unveiled"
+    assert _visible(
+        tmp_path,
+        ("f1", title.replace("Burnham", "Andy Burnham"), timedelta(hours=30)),
+        ("f2", title, timedelta(0)),
+    ) == ["i0"]
