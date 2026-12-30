@@ -1,9 +1,9 @@
 ---
 change: 2026-12-30-adopt-ai-review-gate
-status: draft
+status: accepted
 track: T3                # gates and hooks
 author: james
-accepted_by:
+accepted_by: claude
 linear: ASTGL-214
 source: conversation
 build: not-started
