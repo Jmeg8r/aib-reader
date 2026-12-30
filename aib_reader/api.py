@@ -147,18 +147,28 @@ def fetch_recent_items(
     since: str = "24h",
     limit: int = 100,
     category: str | None = None,
+    exclude_processed_by: str | None = None,
 ) -> list[Item]:
     """Return newest-first, dedupped recent items from the local store.
 
     Read-only (no network). ``since`` accepts a duration suffix (``"24h"`` /
     ``"7d"`` / ``"2w"``) or an ISO-8601 timestamp; invalid input raises
     ``ValueError``. ``category`` is an exact match when provided.
+
+    ``exclude_processed_by`` names a consumer: items it has passed to
+    ``mark_processed`` are left out, before ``limit`` applies. By default
+    processed items are returned. An empty name raises ``ValueError``.
     """
     from aib_reader._time import parse_since  # local import keeps module load light
 
     cutoff = parse_since(since)
-    log.debug("fetch_recent_items since=%s (cutoff=%s) limit=%s category=%s", since, cutoff, limit, category)
-    return _store().recent_items(since=cutoff, limit=limit, category=category)
+    log.debug(
+        "fetch_recent_items since=%s (cutoff=%s) limit=%s category=%s exclude_processed_by=%s",
+        since, cutoff, limit, category, exclude_processed_by,
+    )
+    return _store().recent_items(
+        since=cutoff, limit=limit, category=category, exclude_processed_by=exclude_processed_by
+    )
 
 
 def search_items(query: str, limit: int = 50) -> list[Item]:

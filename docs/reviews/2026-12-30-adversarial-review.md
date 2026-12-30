@@ -147,6 +147,9 @@ Fix direction: add an optional `consumer` to `fetch_recent_items` (and the MCP t
 that excludes that consumer's processed survivors. This widens the public contract, so
 it needs a deliberate decision.
 
+**Built** in `docs/changes/2026-12-30-skip-processed/`, as `exclude_processed_by`. James
+asked for it on 2026-12-30.
+
 ### 4. One malformed feed URL can abort the whole poll (repro D, D2)
 
 Around the request, `_fetch_one` catches only `httpx.HTTPError` (`fetcher.py:228`).

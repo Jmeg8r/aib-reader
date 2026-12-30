@@ -64,3 +64,6 @@ class RecentItemsQuery(BaseModel):
     since: str | None = Field("24h", description="Duration suffix or ISO-8601 timestamp.")
     limit: int = Field(100, ge=1, le=1000)
     category: str | None = Field(None, description="Exact category match if set.")
+    exclude_processed_by: str | None = Field(
+        None, min_length=1, description="Leave out items this consumer has marked processed."
+    )

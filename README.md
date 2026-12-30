@@ -44,7 +44,13 @@ items: list[Item] = fetch_recent_items(since="24h", limit=100, category="AI Worl
 # Consumer-scoped cursor: marking these processed does NOT hide them from a
 # different consumer (e.g. UpdateKit or a research agent).
 mark_processed([i.id for i in items], consumer="aib-pipeline")
+
+# Next time, leave out what this consumer has already processed.
+fresh = fetch_recent_items(since="24h", category="AI World", exclude_processed_by="aib-pipeline")
 ```
+
+Processed items are returned unless `exclude_processed_by` names the consumer whose marks
+to apply. The filter runs before `limit`.
 
 `since` accepts a suffix duration (`"24h"`, `"7d"`, `"2w"`) or an ISO-8601 timestamp.
 
@@ -66,7 +72,7 @@ MCP SDK stays out of the library import path so the cron stays zero-overhead):
 | MCP tool | Library function |
 |---|---|
 | `list_feeds()` | `list_feeds()` |
-| `recent_items(limit, since, category)` | `fetch_recent_items(since, limit, category)` |
+| `recent_items(limit, since, category, exclude_processed_by)` | `fetch_recent_items(since, limit, category, exclude_processed_by)` |
 | `search_items(query, limit)` | `search_items(query, limit)` |
 | `mark_processed(item_ids, consumer)` | `mark_processed(item_ids, consumer)` |
 | `add_feed(url, category)` | `add_feed(url, category)` |

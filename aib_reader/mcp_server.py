@@ -13,8 +13,10 @@ Register user-scope in ~/.claude.json:
 from __future__ import annotations
 
 import dataclasses
+from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP
+from pydantic import WithJsonSchema, WrapValidator
 
 from aib_reader import api
 from aib_reader._logging import get_logger
@@ -22,6 +24,17 @@ from aib_reader._logging import get_logger
 log = get_logger(__name__)
 
 mcp = FastMCP("aib-reader")
+
+# WHAT: an optional consumer name that keeps the exact text it is sent.
+# WHY: the SDK parses text sent to any argument not typed plain ``str`` as JSON, so a
+# consumer named "null" would arrive as None and lose its filter without a word. Typed
+# as ``str``, the text is left alone; the validator still accepts a real JSON null,
+# which clients send for unset options, and the schema says so.
+OptionalConsumer = Annotated[
+    str,
+    WrapValidator(lambda value, handler: None if value is None else handler(value)),
+    WithJsonSchema({"anyOf": [{"type": "string"}, {"type": "null"}]}),
+]
 
 
 @mcp.tool()
@@ -32,10 +45,22 @@ def list_feeds() -> list[dict]:
 
 
 @mcp.tool()
-def recent_items(limit: int = 100, since: str = "24h", category: str | None = None) -> list[dict]:
-    """Newest-first, dedupped recent items. ``since`` = '24h'/'7d'/'2w' or ISO-8601."""
-    log.info("mcp:recent_items since=%s limit=%s category=%s", since, limit, category)
-    return [i.model_dump(mode="json") for i in api.fetch_recent_items(since=since, limit=limit, category=category)]
+def recent_items(
+    limit: int = 100,
+    since: str = "24h",
+    category: str | None = None,
+    exclude_processed_by: OptionalConsumer = None,
+) -> list[dict]:
+    """Newest-first, dedupped recent items. ``since`` = '24h'/'7d'/'2w' or ISO-8601.
+    ``exclude_processed_by`` leaves out items that consumer has marked processed."""
+    log.info(
+        "mcp:recent_items since=%s limit=%s category=%s exclude_processed_by=%s",
+        since, limit, category, exclude_processed_by,
+    )
+    items = api.fetch_recent_items(
+        since=since, limit=limit, category=category, exclude_processed_by=exclude_processed_by
+    )
+    return [i.model_dump(mode="json") for i in items]
 
 
 @mcp.tool()

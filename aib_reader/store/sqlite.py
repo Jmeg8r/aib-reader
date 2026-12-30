@@ -402,9 +402,29 @@ class SqliteStore:
         ).fetchall()
         return [self._row_to_item(r) for r in rows]
 
-    def recent_items(self, *, since: datetime, limit: int, category: str | None = None) -> list[Item]:
+    def recent_items(
+        self,
+        *,
+        since: datetime,
+        limit: int,
+        category: str | None = None,
+        exclude_processed_by: str | None = None,
+    ) -> list[Item]:
+        # Refused here so every caller gets it: a blank setting would otherwise match no
+        # consumer and return processed items without a word.
+        if exclude_processed_by is not None and not exclude_processed_by:
+            raise ValueError("`exclude_processed_by` must be a non-empty consumer name or None")
         conn = self.connect()
         params: list = [_iso(since)]
+        # WHY in the query and not on its result: LIMIT must count only the rows the
+        # consumer will get, or a page of processed items could hide every new one.
+        unprocessed = ""
+        if exclude_processed_by is not None:
+            unprocessed = """
+                  AND NOT EXISTS (
+                    SELECT 1 FROM processed_items
+                    WHERE processed_items.consumer = ? AND processed_items.item_id = items.id
+                  )"""
         if category:
             sql = f"""
                 SELECT DISTINCT items.* FROM items
@@ -412,7 +432,7 @@ class SqliteStore:
                 JOIN categories ON categories.id = feed_categories.category_id
                 WHERE {_SURVIVOR_PREDICATE}
                   AND COALESCE(items.published_at, items.fetched_at) >= ?
-                  AND categories.name = ?
+                  AND categories.name = ?{unprocessed}
                 ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
                 LIMIT ?
             """
@@ -421,10 +441,12 @@ class SqliteStore:
             sql = f"""
                 SELECT items.* FROM items
                 WHERE {_SURVIVOR_PREDICATE}
-                  AND COALESCE(items.published_at, items.fetched_at) >= ?
+                  AND COALESCE(items.published_at, items.fetched_at) >= ?{unprocessed}
                 ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
                 LIMIT ?
             """
+        if exclude_processed_by is not None:
+            params.append(exclude_processed_by)
         params.append(limit)
         rows = conn.execute(sql, params).fetchall()
         return [self._row_to_item(r) for r in rows]

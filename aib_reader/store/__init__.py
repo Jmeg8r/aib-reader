@@ -39,8 +39,13 @@ class Store(Protocol):
         since: datetime,
         limit: int,
         category: str | None = None,
+        exclude_processed_by: str | None = None,
     ) -> list[Item]:
-        """Newest-first, deduped (survivors only), filtered by time + category."""
+        """Newest-first, deduped (survivors only), filtered by time + category.
+
+        ``exclude_processed_by`` names a consumer whose processed items are left
+        out before ``limit`` applies. None returns processed items too, and an
+        empty name must raise ``ValueError``."""
         ...
 
     def search_items(self, query: str, limit: int) -> list[Item]:
