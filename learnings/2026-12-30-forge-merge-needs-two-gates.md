@@ -15,7 +15,11 @@ still refused it, and the first diagnosis ("no CI on the forge") was only half t
    `coderabbit-local-kit/templates` (lefthook, gitleaks, `secret-scan.yml`). The AI review
    gate comes from `sovereign-forge/bin` (four files named on the `# GATE-KIT:` line of
    `review-pr.sh`) plus a workflow copied from a consumer the fleet check reports CURRENT.
-   Both are verbatim copies pinned to a commit and proven by blob hash and mode.
+   The kit files of both are verbatim copies pinned to a commit and proven by blob hash
+   and mode. The review workflow is NOT verbatim: its `STANDARDS_BEGIN` and
+   `STANDARDS_END` values must be set for this repo's `CLAUDE.md`. Left at the reference
+   repo's values, the gate here would read four unrelated bullets as its standards and
+   raise no error, so measure the extraction with the kit's own code.
 3. **Pick the workflow directory from what the repo already has.** Forgejo ignores
    `.github/workflows` once `.forgejo/workflows` exists. The secret-scan workflow was in
    `.github/workflows`, so the review workflow went there too, with a job-level `if:`
@@ -24,7 +28,12 @@ still refused it, and the first diagnosis ("no CI on the forge") was only half t
    comes from the base branch, which has none yet. That one PR is merged by the owner in
    the web UI, with a Codex review posted on it. The proof is the next PR: it got a
    bound verdict and merged through `forge-pr merge` with both contexts named.
-5. **An open PR gets a verdict only after `origin/main` is merged into its branch.**
+5. **An open PR needs a new event, and for CI it needs the workflow in its branch.** The
+   review workflow runs from the base branch on `opened`, `synchronize` and `reopened`,
+   so any new push or a reopen gets a verdict without merging `main`. The secret-scan
+   workflow runs on `pull_request` from the PR's own tree, so a branch cut before the kit
+   landed has no CI status until `origin/main` is merged into it. Merging `main` in does
+   both at once.
 6. **Stale untracked kit files block the pull afterwards.** The main checkout had nine
    untracked files at the paths the kit now tracks, plus an uncommitted `.gitignore`
    edit. Hash them against the incoming tree, back them up, verify the backup, remove
