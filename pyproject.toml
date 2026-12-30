@@ -46,3 +46,6 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+# WHY: bin/ holds the forge AI review gate kit, kept byte-identical to sovereign-forge.
+# Linting it here would demand edits that break that identity.
+extend-exclude = ["bin"]
