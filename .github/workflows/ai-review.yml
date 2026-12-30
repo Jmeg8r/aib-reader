@@ -11,8 +11,9 @@
 #       byte-identical copies of sovereign-forge's bin/ (copied from its origin/main at
 #       928af50). Never edit them here; fix upstream and re-copy. sovereign-forge's
 #       bin/check-gate-kit.sh verifies the `cmp` daily.
-# COPIED FROM: jfcadm/project-template .github/workflows/ai-review.yml at 517b6b1. Only
-#       this header and the two STANDARDS_ values differ.
+# COPIED FROM: jfcadm/project-template .github/workflows/ai-review.yml at 517b6b1. This
+#       header, the comment above the STANDARDS_ values and those two values differ;
+#       every other line is the same.
 #
 # THREAT MODEL: single-owner repo. The forge repo is private; the adversary is OWNER
 #       ACCIDENTS and compromised third-party code (actions, packages), not a malicious
@@ -27,8 +28,8 @@
 #       doesn't have.
 #
 # Lives in .github/workflows (not .forgejo): Forgejo IGNORES .github/workflows once
-# .forgejo/workflows exists, so parking this file there would silently stop
-# secret-scan.yml running on the forge. On GitHub it is inert: the job-level `if:`
+# .forgejo/workflows exists, so parking this file there would silently stop the
+# secret-scan.yml that PR 11 adds to .github/workflows from running on the forge. On GitHub it is inert: the job-level `if:`
 # requires the forge server_url and a repo variable GitHub doesn't define.
 name: ai-review
 
