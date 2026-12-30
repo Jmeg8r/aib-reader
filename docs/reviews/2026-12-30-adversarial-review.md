@@ -7,11 +7,12 @@
   - **Reproduced** by `docs/reviews/2026-12-30-adversarial-review-repro.py` against a
     temporary database and YAML: findings 1 to 11 and 14, each marked with its repro
     section.
-    A section shows less than the finding's full text in five places, and the rest of
-    those findings is read from the source: section A shows similarity scores and the
+    A section can show less than the finding's full text; the rest is read from the
+    source. The main gaps: section A shows similarity scores and the
     `is_same_story` decision, not candidate selection, survivor assignment or the
     queries that then hide the row; section C exercises the ETag only, not
-    Last-Modified; section F exercises the YAML loader, not the three API calls on top
+    Last-Modified; section D2 shows the failed poll, not the recovery steps; section F
+    exercises the YAML loader, not the three API calls on top
     of it; section K prints the relative default path and does not start an MCP server;
     and for finding 14 the script shows the wildcard and empty-string searches, while
     `LIMIT -1` meaning "no limit" is SQLite's documented rule, which a one-row fixture
@@ -108,8 +109,8 @@ feed.
 ### 2. Entries that share a link collapse into one item (repro B)
 
 `item_surrogate_id` (`dedup.py:137`) prefers the canonical URL over the guid, and
-`canonical_url` drops the fragment of any URL that has a host (`dedup.py:87`; a link with
-no host is returned as it is, `dedup.py:64-68`). A feed whose entries link to
+`canonical_url` drops the fragment when it successfully normalizes a URL with a host
+(`dedup.py:87`). A link without a host retains its fragment (`dedup.py:64-68`). A feed whose entries link to
 `https://log.example.com/changelog#v1-0`, `https://log.example.com/changelog#v1-0-1` and
 `https://log.example.com/changelog#v2-0`, with three distinct guids, stores one item. The other two are dropped as "exact duplicates" on every poll that
 returns them, with no log line.
