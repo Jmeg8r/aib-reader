@@ -24,13 +24,15 @@
 #       which is why the only third-party action is SHA-pinned. Fork-PR scenarios are
 #       out of scope. ONE exception to "owner only": the GitHub mirror
 #       (Jmeg8r/aib-reader) is PUBLIC, so anyone can open a PR there. That is why the
-#       job is gated on the forge's server_url below, not only on a variable GitHub
-#       doesn't have.
+#       job's `if:` excludes github.com by server_url below, and does not rely only on
+#       a variable GitHub doesn't have. The condition excludes github.com; it does not
+#       require this forge's own URL.
 #
 # Lives in .github/workflows (not .forgejo): Forgejo IGNORES .github/workflows once
-# .forgejo/workflows exists, so parking this file there would silently stop the
-# secret-scan.yml that PR 11 adds to .github/workflows from running on the forge. On GitHub it is inert: the job-level `if:`
-# requires the forge server_url and a repo variable GitHub doesn't define.
+# .forgejo/workflows exists, so parking this file there would silently stop
+# secret-scan.yml, which lives in .github/workflows, from running on the forge. On
+# GitHub this job is inert: the job-level `if:` is false when server_url is
+# https://github.com, and GitHub does not define the repo variable either.
 name: ai-review
 
 # pull_request_target, not pull_request: with pull_request the workflow YAML ITSELF
@@ -45,10 +47,12 @@ on:
 
 jobs:
   review:
-    # Kill switch: runs only while the forge repo variable AI_REVIEW_ENABLED is exactly
-    # "true". Unset means OFF, which leaves forge-pr blocking on "no verdict at head" —
-    # flip it deliberately. server_url: forge only (see header). base_ref: only the
-    # push-protected main may source trusted gate code.
+    # Kill switch: runs only while the forge variable AI_REVIEW_ENABLED is "true".
+    # Forgejo compares strings without regard to case, so "TRUE" also passes, and an
+    # owner-level variable of the same name takes precedence over the repo-level one:
+    # the EFFECTIVE value is what counts. Unset means OFF, which leaves forge-pr
+    # blocking on "no verdict at head"; flip it deliberately. server_url: anything but
+    # github.com (see header). base_ref: only main may source trusted gate code.
     if: >-
       github.server_url != 'https://github.com'
       && github.base_ref == 'main'
