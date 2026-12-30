@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: ASTGL-213
 source: conversation
-build: not-started
+build: done
 chatprd:
 chatprd_pushed_at:
 chatprd_pushed_sha256:
@@ -16,6 +16,20 @@ chatprd_review_attempts: 0
 risk: medium
 risk_reason: "a wrong or partial kit copy blocks every commit and push in this repo, or leaves a secret-scan gate that looks installed but checks nothing"
 touches:
+  - .coderabbit.yaml
+  - .github/
+  - .gitignore
+  - .gitleaks.toml
+  - lefthook.yml
+  - scripts/check-big-files.sh
+  - scripts/gitleaks-guard.sh
+  - scripts/gitleaks-version.env
+  - scripts/node-gates.sh
+  - scripts/scan-staged-binaries.sh
+  - scripts/selftest-binary-scan.sh
+  - scripts/selftest-no-big-files.sh
+  - scripts/test-gitleaks-guard.sh
+  - docs/changes/2026-12-30-gate-kit-sync/
 ---
 # Intent: track the gate kit in aib-reader, synced from kit main
 
