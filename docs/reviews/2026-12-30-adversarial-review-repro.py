@@ -14,6 +14,8 @@ os.environ["AIB_READER_LOG_LEVEL"] = "ERROR"
 # WHY: the fixtures are dated up to 30 hours back. An inherited horizon of 0 or 1 day
 # would drop them on the first fetch and change what sections G and J show.
 os.environ["AIB_READER_FIRST_FETCH_HORIZON_DAYS"] = "14"
+os.environ["AIB_READER_FETCH_CONCURRENCY"] = "4"
+os.environ["AIB_READER_FETCH_TIMEOUT"] = "5"
 
 import httpx  # noqa: E402
 
@@ -168,6 +170,11 @@ try:
     api.mark_processed([items[0].id, "deadbeefdeadbeef"], consumer="other")
 except Exception as exc:  # noqa: BLE001
     print(f"mixed batch with one unknown id: RAISED {type(exc).__name__}: {exc}")
+    import sqlite3
+
+    with sqlite3.connect(os.environ["AIB_READER_DB_PATH"]) as conn:
+        saved = conn.execute("SELECT COUNT(*) FROM processed_items WHERE consumer = 'other'").fetchone()[0]
+    print("cursor rows saved for that consumer after the failed batch:", saved)
 
 section("H limit is not validated")
 print("fetch_recent_items(limit=-1) rows:", len(api.fetch_recent_items(since="7d", limit=-1)))

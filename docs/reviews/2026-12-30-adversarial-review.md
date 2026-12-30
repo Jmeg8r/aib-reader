@@ -3,13 +3,23 @@
 - Reviewed: `main` at `c232d7b`, whole codebase (not a diff).
 - When: 2026-12-30T04:30Z.
 - Method: every source file under `aib_reader/` read in full. Evidence is one of three
-  kinds, and each finding says which: **reproduced** by
-  `docs/reviews/2026-12-30-adversarial-review-repro.py` against a temporary database and
-  YAML (findings 1 to 11, marked with a repro section, and finding 14 in part: the script shows the wildcard and empty-string searches, while the `LIMIT -1` behaviour is SQLite's documented rule, not something its one-row fixture can show); **measured** read-only on
-  the live store `~/.aib-reader/store.db` (the counts in findings 1, 6 and 13 and the
-  status table); or **read from the source only**, with no executable confirmation
-  (findings 12, 15, 16 and the maintenance findings 17 to 20). Nothing in the live store
-  or config was changed.
+  kinds:
+  - **Reproduced** by `docs/reviews/2026-12-30-adversarial-review-repro.py` against a
+    temporary database and YAML: findings 1 to 11, each marked with its repro section.
+    A section shows less than the finding's full text in four places, and the rest of
+    those findings is read from the source: section C exercises the ETag only, not
+    Last-Modified; section F exercises the YAML loader, not the three API calls on top
+    of it; section K prints the relative default path and does not start an MCP server;
+    and for finding 14 the script shows the wildcard and empty-string searches, while
+    `LIMIT -1` meaning "no limit" is SQLite's documented rule, which a one-row fixture
+    cannot show.
+  - **Measured** read-only on the live store `~/.aib-reader/store.db`: the counts in
+    findings 1, 6 and 13 and in the status table. Counts are from the time of the
+    review unless a later date is given; the store changes with every poll.
+  - **Read from the source only**, with no executable confirmation: findings 12, 15,
+    16 and the maintenance findings 17 to 20.
+
+  Nothing in the live store or config was changed.
 - Run the reproductions: `uv run python docs/reviews/2026-12-30-adversarial-review-repro.py`
   (sections A to K; finding ids below name their section).
 
@@ -26,12 +36,14 @@ This document describes `main` at `c232d7b`. Since then:
 - **The merge path changed.** The repo now tracks the secret-scan gate kit (PR 11) and
   the forge AI review gate (PR 12), so the "Main checkout" row of the status table below
   is out of date: the kit files are tracked and the checkout is clean apart from
-  `.mcp.json`, `AGENTS.md` and one file under `learnings/`. PR 6 is closed as superseded,
-  and `main` is no longer identical to `c232d7b`.
+  `.mcp.json`, `AGENTS.md` and one file under `learnings/`. Forge PR 6 is closed as
+  superseded; the GitHub mirror's PR 6, which the status table lists, is still open.
+  `main` is no longer identical to `c232d7b`.
 - **Finding 20 is partly closed.** PR 10 added tests for validator retention across a
   304 and for a malformed URL in a batch, at the fetcher and `poll_feeds` levels. Still
   untested: entries that share a link, and unrelated titles that a subset match wrongly
-  joins (the existing dedup test covers only a true-duplicate and an unrelated pair).
+  joins (the existing dedup tests cover true duplicates, one of them a subset-title
+  pair, and an unrelated pair that shares no words).
 - **Everything else stands.** Findings 1 to 3, 5 and 7 to 19 are not fixed, and
   `aib-reader doctor` still exits 1 with dead feeds.
 
@@ -45,13 +57,13 @@ This document describes `main` at `c232d7b`. Since then:
 | Processed cursors | 121 rows, consumers `aib-pipeline` and `astgl-topics` |
 | `main` vs `origin/main` | identical |
 | Open PRs (GitHub mirror) | #5 `docs/claude5-context-audit` (last updated 2026-07-26), #6 `chore/track-gate-kit` (2026-08-12) |
-| Unmerged branches | `chore/gate-kit-sync-20261107`, `chore/track-gate-kit`, `docs/auto-refresh-20261106`, `docs/claude5-context-audit` |
+| Unmerged branches | `chore/compound-eng-setup` (2 commits not in `c232d7b`), `chore/gate-kit-sync-20261107`, `chore/track-gate-kit`, `docs/auto-refresh-20261106`, `docs/claude5-context-audit` |
 | Main checkout | uncommitted: `.gitignore` edit plus 11 untracked gate-kit paths (`.github/`, `lefthook.yml`, `scripts/gitleaks-*`, `.mcp.json`, `AGENTS.md`, `learnings/`, ...) |
 | `tasks/todo.md` | Step 0 still says "in progress"; Step 2 (OPML) unchecked though `opml.py` exists and is tested; the robustness gate in Step 3 is unchecked |
 | MCP registration | project `.mcp.json` (untracked) only; no `aib-reader` entry under `mcpServers` in `~/.claude.json`, although `tasks/todo.md` records a user-scope registration |
 
-The project's own "verify before done" rule asks for a clean `doctor`. It is not clean,
-and has not been for about 200 polls.
+The project's own "verify before done" rule asks for a clean `doctor`. It is not clean:
+the worst feeds had failed 205 polls in a row.
 
 ## Findings that lose or hide data, or leave a consumer without what it assumes
 
@@ -59,7 +71,10 @@ and has not been for about 200 polls.
 
 `dedup.py:100` scores titles with `fuzz.token_set_ratio`, which returns 100 whenever one
 title's words are a subset of the other's. `api.py:79` treats a score of 92 or more as
-"same story" and hides the newer item behind the older one.
+"same story" and hides the item being inserted behind the first matching candidate
+already in the pool. The winner is whichever was stored first, not the one published
+first: on 2026-12-30, 1,420 of 7,172 hidden rows had a publish time earlier than their
+survivor's.
 
 - `'D-Day'` vs `'My Parents and D-Day'` scores 100.
 - `'ALAS-2025-1983 (important): kernel'` vs `'ALAS-2025-1977 (important): kernel'` scores
@@ -71,11 +86,15 @@ found there: five unrelated D-Day stories hidden behind a post titled "D-Day"; s
 distinct Amazon Linux advisories hidden behind one. Hidden rows never appear in
 `recent_items` or `search_items`.
 
-Not every one of the 3,761 is wrong (a retitled repost differs too), so that number is a
-ceiling, not a count of false matches.
+The 3,761 is one subset worth checking, not a count of false matches and not a bound on
+them. A retitled repost differs in title and is a true duplicate; and two rows with the
+same title can be different stories, such as separate editions of a recurring post (on
+2026-12-30, 172 hidden rows had the same title as their survivor but a different URL
+and publish day).
 
-Fix direction: use a symmetric score (`fuzz.ratio` or `token_sort_ratio`), require a
-minimum title length, and never fuzzy-match two entries from the same feed.
+Fix direction: use a score that penalizes unmatched extra words (`fuzz.ratio` or
+`token_sort_ratio`; `token_set_ratio` is symmetric but ignores them), require a minimum
+title length, and never fuzzy-match two entries from the same feed.
 
 ### 2. Entries that share a link collapse into one item (repro B)
 
@@ -85,8 +104,8 @@ minimum title length, and never fuzzy-match two entries from the same feed.
 stores one item. The other two are dropped as "exact duplicates" on every poll, with no
 log line.
 
-The same rule drops any feed whose entries all link to one page (release notes, status
-pages, some podcasts).
+The same rule keeps one item and collapses every later entry for any feed whose entries
+all link to one page (release notes, status pages, some podcasts).
 
 Fix direction: when a feed supplies a guid, key on feed id plus guid; keep the canonical
 URL for cross-feed matching only.
@@ -125,7 +144,9 @@ a subclass of it, and `fetch_many` calls `asyncio.gather` without `return_except
 
 `add_feed("http://[::1/feed")` succeeds. The next `poll_feeds` raises `InvalidURL`, and
 no item from any other feed is stored. With a daily cron, one bad URL added through the
-MCP tool stops all ingest until someone removes it by hand. This contradicts the
+MCP tool stops all ingest until it is removed with `remove_feed`. Deleting its entry
+from the YAML by hand is not enough, because the active row stays in the store
+(finding 7). This contradicts the
 "per-feed errors are isolated" rule in `CLAUDE.md` and the `Fetcher` docstring.
 
 Fix direction: catch `httpx.InvalidURL` and `ValueError` in `_fetch_one`, wrap
@@ -162,8 +183,11 @@ DB is a cache of it.
 
 ### 8. The same article in two feeds keeps only the first feed's categories (repro I)
 
-An article carried by an `ai` feed and a `security` feed is stored once, under the feed
-polled first. `fetch_recent_items(category="security")` never returns it.
+An article carried by an `ai` feed and a `security` feed is stored once, under whichever
+feed's result is processed first, which follows the store's feed order (by title). In
+the repro that is the `ai` feed, so `fetch_recent_items(category="security")` never
+returns the article; with the titles the other way round it would be filed under
+`security` only.
 
 ### 9. Hand-edited YAML is parsed loosely or crashes (repro F)
 
@@ -174,12 +198,14 @@ polled first. `fetch_recent_items(category="security")` never returns it.
   categories, and the next `add_feed` or `remove_feed` writes that back to the YAML.
 - **Fatal errors.** `feeds:` with no entries raises `TypeError`, a bare-string entry
   raises `AttributeError`, and a numeric title raises a pydantic `ValidationError`. Each
-  of these three stops `poll_feeds`, `add_feed` and `remove_feed`, although the docstring
-  says malformed entries are "skipped with a warning, never fatal".
+  of these three stops `poll_feeds`, `add_feed` and `remove_feed`. The loader's
+  docstring promises only that an entry with a missing url is skipped with a warning
+  and is never fatal; these three shapes are outside that promise and are not handled.
 
 ### 10. The default feeds config path depends on the working directory (repro K)
 
-`DEFAULT_FEEDS_CONFIG = Path("config/feeds.yaml")` (`config.py:15`). Neither the project
+`DEFAULT_FEEDS_CONFIG = Path("config/feeds.yaml")` (`config.py:15`). The repro prints
+that relative path; what follows is read from the source. Neither the project
 `.mcp.json` nor the launchd plist sets `AIB_READER_FEEDS_CONFIG`. An MCP server started
 from another directory sees no config: `poll_feeds` logs "nothing to poll", and
 `add_feed` creates a new one-feed `config/feeds.yaml` in that directory.
@@ -188,26 +214,36 @@ from another directory sees no config: `poll_feeds` logs "nothing to poll", and
 
 `store/sqlite.py:491-497` has no handling for the foreign-key error. A consumer holding
 one stale id (for example an item removed by `remove_feed`) gets a raw
-`sqlite3.IntegrityError` and none of its marks are saved.
+`sqlite3.IntegrityError`, and none of the marks in that batch are saved (the repro
+counts the consumer's cursor rows after the failed call: zero).
 
 ### 12. `feeds.yaml` writes are not atomic and `add_feed` has no rollback
 
 `write_feeds_yaml` opens the file with `"w"` (`opml.py:129`); a crash mid-write truncates
-the canonical config, and two writers (cron and MCP) can interleave. Each rewrite drops
-comments and any key other than url, title and categories. `add_feed` writes the YAML and
-then the store with no rollback (`api.py:219-221`); `remove_feed` has one.
+the canonical config, and two concurrent writers can interleave. The writers are
+`add_feed`, `remove_feed` and `import-opml`; the scheduled poll only reads the YAML.
+Each rewrite drops comments and any key other than url, title and categories. `add_feed`
+writes the YAML and then the store with no rollback (`api.py:219-221`). `remove_feed`
+rolls the YAML back only when `delete_feed` fails; it builds the store before that
+handler (`api.py:252`), so a failure to open or initialise the store leaves the YAML
+changed and the database unchanged.
 
 ### 13. Dead feeds are never retired
 
-`doctor --deactivate` is the only path and nothing runs it. 90 of 296 feeds fail on
-every poll. `aib-reader fetch` exits 0 even when every feed fails (`cli.py:46-53`), so a
-cron cannot detect a total outage. HTTP 429 counts toward the dead-feed threshold.
+`doctor --deactivate` is the only path and nothing runs it. At review time 90 active
+feeds had five or more failures in a row, the worst 205; that measures the current
+streak of each, not that all 90 failed on every poll. `aib-reader fetch` exits 0 even
+when every feed fails (`cli.py:46-53`), so a cron cannot detect a total outage from the
+exit status alone; the printed counts and the returned `PollSummary` do carry it. HTTP
+429 counts toward the dead-feed threshold.
 
 ### 14. `limit` and search input are not validated
 
 `limit=-1` reaches SQLite as `LIMIT -1`, which means no limit: one MCP call can return
 every survivor row that matches its time, category or search filter (up to the 163,868
-survivors on the live store; the 7,138 hidden duplicates are never returned). `search_items("%")` and `search_items("")` match everything.
+survivors on the live store; the 7,138 hidden duplicates are never returned).
+`search_items("%")` and `search_items("")` match every survivor that has a title or a
+summary; a row with both NULL is not matched by `LIKE`.
 `RecentItemsQuery` (`models.py:60`) declares `ge=1, le=1000` and is used nowhere.
 
 ### 15. Storage errors in the poll loop are not isolated per feed
@@ -219,7 +255,9 @@ fetched and are discarded. Not reproduced; read from the code.
 ### 16. `delete_feed` drops cursors when it re-elects a survivor
 
 `store/sqlite.py:264-270`: the replacement survivor has no `processed_items` row, so a
-processed story becomes unprocessed. Has no visible effect until finding 3 is fixed.
+processed story becomes unprocessed. No read shows this until finding 3 is fixed, but a
+consumer can see it today in the return value of `mark_processed`: marking the promoted
+survivor writes a new row and returns 1, where repeating a mark returns 0.
 
 ## Maintenance findings
 
@@ -229,16 +267,21 @@ processed story becomes unprocessed. Has no visible effect until finding 3 is fi
     (`store/sqlite.py:361`); `site_url` is never read from or written to the YAML; the
     user agent hardcodes `0.0.1`.
 18. The library installs its own stderr handler and sets `propagate = False` at import
-    (`_logging.py:30-38`), so a host application such as aib-pipeline cannot route or
-    silence these logs through its own logging config.
-19. Performance: one commit per item (`store/sqlite.py:365`, `378`) and two extra
-    queries per returned row (`store/sqlite.py:450-455`); every API call opens a new
+    (`_logging.py:30-38`), so a host application's root-logger configuration does not
+    reach these messages. A host can still configure the named `aib_reader` logger
+    directly; the cost is that it has to know to.
+19. Performance: one commit per inserted item and a second for each fuzzy duplicate
+    (`store/sqlite.py:365`, `378`), and two extra queries per returned row
+    (`store/sqlite.py:450-455`); every API call that reaches the store opens a new
     connection and re-runs the schema script (`api.py:42-47`).
 20. Test gaps matching the findings: no test for validator retention across a 304, for a
-    malformed URL in a batch, for entries sharing a link, or for subset titles.
+    malformed URL in a batch, for entries sharing a link, or for an unrelated pair of
+    titles that a subset match joins (the suite has a positive subset-title case).
 
 ## Suggested order
 
-Findings 4 and 6 are small and safe. Finding 1 is the largest source of hidden data.
+Findings 4 and 6 are small and safe. Finding 1 hides the most rows that can be counted
+(the rows marked as duplicates); finding 2's losses happen before storage, so the
+database cannot say how they compare.
 Findings 2, 3 and 5 change item identity or the public contract and need a decision
 before code. Finding 13 is an operations step, not a code change.
