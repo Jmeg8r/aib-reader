@@ -6,8 +6,10 @@
   kinds:
   - **Reproduced** by `docs/reviews/2026-12-30-adversarial-review-repro.py` against a
     temporary database and YAML: findings 1 to 11, each marked with its repro section.
-    A section shows less than the finding's full text in four places, and the rest of
-    those findings is read from the source: section C exercises the ETag only, not
+    A section shows less than the finding's full text in five places, and the rest of
+    those findings is read from the source: section A shows similarity scores and the
+    `is_same_story` decision, not candidate selection, survivor assignment or the
+    queries that then hide the row; section C exercises the ETag only, not
     Last-Modified; section F exercises the YAML loader, not the three API calls on top
     of it; section K prints the relative default path and does not start an MCP server;
     and for finding 14 the script shows the wildcard and empty-string searches, while
@@ -72,9 +74,11 @@ the worst feeds had failed 205 polls in a row.
 `dedup.py:100` scores titles with `fuzz.token_set_ratio`, which returns 100 whenever one
 title's words are a subset of the other's. `api.py:79` treats a score of 92 or more as
 "same story" and hides the item being inserted behind the first matching candidate
-already in the pool. The winner is whichever was stored first, not the one published
-first: on 2026-12-30, 1,420 of 7,172 hidden rows had a publish time earlier than their
-survivor's.
+already in the pool. That pool holds the survivors from the last three days, newest
+publish time first (`store/sqlite.py:398`), followed by the survivors added earlier in
+the same batch (`api.py:85`). So the winner is the first match in that order, which is
+neither the oldest story nor the first one stored: on 2026-12-30, 1,420 of 7,172 hidden
+rows had a publish time earlier than their survivor's.
 
 - `'D-Day'` vs `'My Parents and D-Day'` scores 100.
 - `'ALAS-2025-1983 (important): kernel'` vs `'ALAS-2025-1977 (important): kernel'` scores
@@ -186,8 +190,9 @@ DB is a cache of it.
 An article carried by an `ai` feed and a `security` feed is stored once, under whichever
 feed's result is processed first, which follows the store's feed order (by title). In
 the repro that is the `ai` feed, so `fetch_recent_items(category="security")` never
-returns the article; with the titles the other way round it would be filed under
-`security` only.
+returns the article. The two fixture feeds have no title, so their order there is not
+pinned by anything; giving them titles that sort the `security` feed first files the
+article under `security` only.
 
 ### 9. Hand-edited YAML is parsed loosely or crashes (repro F)
 

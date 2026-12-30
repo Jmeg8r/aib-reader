@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,6 +20,7 @@ os.environ["AIB_READER_FETCH_CONCURRENCY"] = "4"
 os.environ["AIB_READER_FETCH_TIMEOUT"] = "5"
 
 import httpx  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
 
 from aib_reader import api  # noqa: E402
 from aib_reader.dedup import is_same_story, title_similarity  # noqa: E402
@@ -46,11 +49,11 @@ def reset() -> None:
         p.unlink()
 
 
-def install(route) -> None:
+def install(route: Callable[[httpx.Request], httpx.Response]) -> None:
     transport = httpx.MockTransport(route)
     orig = HttpxFetcher.__init__
 
-    def patched(self, **kw):
+    def patched(self: HttpxFetcher, **kw: object) -> None:
         kw["transport"] = transport
         orig(self, **kw)
 
@@ -112,7 +115,7 @@ for url in ["https://exa mple.com:99999/feed", "http://[::1/feed", "https://exam
     try:
         res = asyncio.run(f.fetch_many([Feed(id="bad", url=url), feeds[1]]))
         print(f"{url!r}: isolated ok -> {[(x.feed_id, x.ok, x.error) for x in res]}")
-    except Exception as exc:  # noqa: BLE001 - repro wants the escaping type
+    except (httpx.InvalidURL, ValueError) as exc:
         print(f"{url!r}: ESCAPED fetch_many -> {type(exc).__module__}.{type(exc).__name__}: {exc}")
 
 section("D2 same through the public API: add_feed accepts it, poll_feeds then raises")
@@ -122,7 +125,7 @@ api.add_feed("https://good.example.com/feed", category="dev")
 api.add_feed("http://[::1/feed", category="dev")
 try:
     print("poll:", api.poll_feeds())
-except Exception as exc:  # noqa: BLE001
+except (httpx.InvalidURL, ValueError) as exc:
     print(f"poll_feeds raised {type(exc).__name__}: {exc}")
     print("items stored from the good feed:", len(api.fetch_recent_items(since="7d")))
 
@@ -154,7 +157,7 @@ for label, text in [
     write_yaml(text)
     try:
         print(f"{label}: {[(x.url, x.title, x.categories) for x in load_feeds_yaml(tmp / 'feeds.yaml')]}")
-    except Exception as exc:  # noqa: BLE001
+    except (TypeError, AttributeError, ValidationError) as exc:
         print(f"{label}: RAISED {type(exc).__name__}: {str(exc).splitlines()[0]}")
 
 section("G processed cursors: written, never read; one unknown id fails the batch")
@@ -168,10 +171,8 @@ print("mark_processed wrote:", api.mark_processed([i.id for i in items], consume
 print("after mark :", [i.id for i in api.fetch_recent_items(since="7d")], "(same consumer asks again)")
 try:
     api.mark_processed([items[0].id, "deadbeefdeadbeef"], consumer="other")
-except Exception as exc:  # noqa: BLE001
+except sqlite3.IntegrityError as exc:
     print(f"mixed batch with one unknown id: RAISED {type(exc).__name__}: {exc}")
-    import sqlite3
-
     with sqlite3.connect(os.environ["AIB_READER_DB_PATH"]) as conn:
         saved = conn.execute("SELECT COUNT(*) FROM processed_items WHERE consumer = 'other'").fetchone()[0]
     print("cursor rows saved for that consumer after the failed batch:", saved)
