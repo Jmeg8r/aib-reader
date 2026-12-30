@@ -285,7 +285,7 @@ def test_same_feed_repeat_needs_both_feed_dates(tmp_path: Path, ages: tuple[time
     assert _visible(tmp_path, *entries) == ["i0", "i1"]
 
 
-def test_same_feed_titles_that_casefold_to_the_same_text_stay_visible(tmp_path: Path):
+def test_same_feed_sharp_s_and_double_s_stay_distinct(tmp_path: Path):
     hour = timedelta(hours=1)
     assert _visible(tmp_path, ("f1", "Neue Maße", hour), ("f1", "Neue Masse", hour)) == ["i0", "i1"]
 
@@ -314,9 +314,21 @@ def test_hiding_an_item_is_logged_with_both_titles(
 @pytest.mark.parametrize("second,visible", [
     ("New ports run at 5GB/s", ["i0", "i1"]),
     ("New Ports Run at 5Gb/s", ["i0"]),
+    ("New  ports run at 5Gb/s ", ["i0"]),
 ])
 def test_same_feed_capitals_count_only_in_words_with_digits(
     tmp_path: Path, second: str, visible: list[str]
 ):
     hour = timedelta(hours=1)
     assert _visible(tmp_path, ("f1", "New ports run at 5Gb/s", hour), ("f1", second, hour)) == visible
+
+
+@pytest.mark.parametrize("feeds", [("f1", "f1"), ("f1", "f2")])
+def test_apostrophes_count_only_in_words_with_digits(tmp_path: Path, feeds: tuple[str, str]):
+    hour = timedelta(hours=1)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    number = [(feeds[0], "Parsing 1'000 in C++", hour), (feeds[1], "Parsing 1’000 in C++", hour)]
+    assert _visible(tmp_path / "a", *number) == ["i0", "i1"]
+    word = [(feeds[0], "Nvidia's board meets", hour), (feeds[1], "Nvidia’s board meets", hour)]
+    assert _visible(tmp_path / "b", *word) == ["i0"]
