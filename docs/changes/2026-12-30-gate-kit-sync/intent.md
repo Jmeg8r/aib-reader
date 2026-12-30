@@ -1,9 +1,9 @@
 ---
 change: 2026-12-30-gate-kit-sync
-status: draft
+status: accepted
 track: T3                # gates, hooks and secret scanning
 author: james
-accepted_by:
+accepted_by: claude
 linear: ASTGL-213
 source: conversation
 build: not-started
