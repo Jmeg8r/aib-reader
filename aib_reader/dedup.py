@@ -4,7 +4,7 @@ Strategy (per the design doc):
   1. canonical-URL exact match (normalize scheme/host, strip tracking params)
   2. content_hash fallback (title + summary)
   3. title match against recent items in the same category: near-identical titles with the
-     same numbers across feeds, or the same title close in time within one feed (``api.py``)
+     same words with digits across feeds, or the same title close in time within one feed (``api.py``)
 Duplicates point at a survivor via ``canonical_item_id``.
 
 This module implements the deterministic pure pieces now (``canonical_url``,
@@ -41,7 +41,7 @@ _TRACKING_EXACT = {
 }
 
 # Default fuzzy-title threshold for "same story" (0-100). Repeats from another site
-# often differ by a publisher name or a first name, which scores in the high 80s.
+# can differ by a publisher name or a first name and score in the high 80s.
 FUZZY_TITLE_THRESHOLD = 85
 
 # WHY: some feeds add the site name to a title. These two have digits in theirs, which must
@@ -132,7 +132,7 @@ def _words_with_digits(title: str) -> list[str]:
 
 
 def is_same_title(a: str | None, b: str | None) -> bool:
-    """True when two titles are equal, after ``normalize_title`` and their words with
+    """True when two titles are equal after ``normalize_title``, and their words with
     digits are equal as written. Blank titles never match."""
     if _words_with_digits(a or "") != _words_with_digits(b or ""):
         return False

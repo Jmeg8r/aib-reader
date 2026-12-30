@@ -324,7 +324,7 @@ def test_same_feed_capitals_count_only_in_words_with_digits(
 
 
 @pytest.mark.parametrize("feeds", [("f1", "f1"), ("f1", "f2")])
-def test_apostrophes_count_only_in_words_with_digits(tmp_path: Path, feeds: tuple[str, str]):
+def test_apostrophe_style_counts_only_in_words_with_digits(tmp_path: Path, feeds: tuple[str, str]):
     hour = timedelta(hours=1)
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()

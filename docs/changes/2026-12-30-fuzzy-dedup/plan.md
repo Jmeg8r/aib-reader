@@ -30,19 +30,17 @@ linear: ASTGL-224
 - **Some true repeats become visible**, for example "Tories plan..." and "Conservatives
   plan...", or a headline one site has reworded. Accepted: see the intent's constraint.
 - **Some wrong matches remain across feeds**, for example "AWS named a Leader in..." and
-  "Google is a Leader in..." at 87.2. No threshold separates these from true repeats, which
-  score as low as 85.
+  "Google is a Leader in..." at 87.2. True repeats in the store score as low as 85, so
+  a higher threshold would show those too.
 - **One different word can still match across feeds** when it has no digit: "up" and "down",
   "minus" added, a number written as a word, or a sign or unit with a space between it and the
-  number. This is the same limit as the line above. Within one feed only the capitals of such
-  a word can differ, as in "5 Gb/s" and "5 GB/s".
+  number. This is the same limit as the line above. Within one feed, such words can
+  still differ in capitals or apostrophe style, as in "5 Gb/s" and "5 GB/s".
 - **Numbers written differently count as different**, for example "65 billion" and "65bn",
   "#403" and "403", "(2026)" and "2026", or an added "- News24". The repeat is then visible.
 - **Two editions with one title can still be hidden when `published_at` is not the publish
-  date.** The parser fills in parts a date leaves out: a time alone gets today's date, and a
-  month alone gets its first day. Two entries dated that way can look close. It can also hold an update date, when a feed gives no publish date or gives one
-  in a form only the fetcher's fallback can read. The store does not record which date a feed
-  gave, and recording it needs a schema change.
+  date.** It can be an update or creation date, or an incomplete date that the parser filled
+  in. The store does not record which, and recording it needs a schema change.
 
 ## Agent pattern
 none
@@ -61,7 +59,7 @@ repeat that must stay hidden, tests before code, lint and the whole suite.
 
 ## Changed after review
 - **Round 1:** the first build filled a missing date with the fetch time, sorted digit runs,
-  and used `casefold`. Each one hid different stories.
+  and used `casefold`. Each one could hide different stories.
 - **Round 2:** reading numbers out of titles kept missing forms (signs, ".5", "2hr30min"), so
   the code no longer reads them. It compares whole words that contain a digit.
 - **Round 3:** trimming marks from those words made "<50" equal ">50", so nothing is trimmed.

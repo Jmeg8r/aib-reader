@@ -29,8 +29,7 @@ log = get_logger(__name__)
 # exact-duplicate suppression within a short window, NOT topic clustering.
 _FUZZY_WINDOW_DAYS = 3
 
-# WHY: a feed that lists one story twice does so within hours. The same title a day later
-# is usually the next edition of a recurring post.
+# WHY: the same title later than this can be the next edition of a recurring post.
 _SAME_FEED_REPEAT_HOURS = 12
 
 
@@ -72,9 +71,8 @@ def _flood_cap(items: list[Item], *, is_first_fetch: bool, horizon_days: int) ->
 def _is_repeat(item: Item, earlier: Item) -> bool:
     """True when ``item`` repeats ``earlier``. Within one feed, similar titles are usually
     different entries of a series, so only the same title dated close in time counts.
-    ``published_at`` can hold the feed's update or creation date, even for a feed that also
-    gives a publish date, and the parser fills in parts a feed's date leaves out (see
-    ``_parse_entry_date``). If either ``published_at`` is empty, the item stays visible."""
+    ``published_at`` is not always the publish date (see ``_parse_entry_date``). Two
+    entries of one feed never match when it is empty for either."""
     if item.feed_id != earlier.feed_id:
         return is_same_story(item.title, earlier.title)
     if not is_same_title(item.title, earlier.title):
