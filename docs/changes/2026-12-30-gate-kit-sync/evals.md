@@ -1,7 +1,7 @@
 ---
 change: 2026-12-30-gate-kit-sync
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-30, in conversation ("Accept evals")
 risk: medium
 note: written 2026-12-30 before any kit file was committed; rows map to spec R1 to R6; E1 is pinned to kit commit 66e27a2ba89462c43e4de6dfeb9774f0906d9d56
 ---
