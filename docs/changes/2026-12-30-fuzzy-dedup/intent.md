@@ -41,8 +41,9 @@ an SAP security notice behind a Fortinet one, Amazon Linux advisories behind oth
 advisories, one day's puzzle hints behind another day's.
 
 ## Proposed outcome
-- **Same feed:** an item is a repeat only if the title is the same (capitals count only
-  in words with a digit) and the two were dated at most 12 hours apart. The date is the
+- **Same feed:** an item is a repeat only if the title is the same (capitals and
+  apostrophe style count only in words with a digit) and the two were dated at most 12 hours
+  apart. The date is the
   item's `published_at`. The fetcher fills it from the publish date, or from the update or creation date when the publish date
   is missing or not in a standard form, and fills in parts the feed's date leaves out. If
   `published_at` is empty for either item, both stay visible.

@@ -18,8 +18,8 @@ linear: ASTGL-224
 3. `dedup.py`: titles are compared in lower case, with curly apostrophes made straight and
    spaces collapsed. `title_similarity` uses `token_sort_ratio`, which counts extra words
    against the match. The threshold goes from 92 to 85. `is_same_story` also needs every
-   word with a digit to be the same in both titles, in order, with its capitals and any
-   marks that touch it. A "- 9to5Mac" or "- 9to5Google" ending is removed from the title first.
+   word with a digit to be the same in both titles, in order, exactly as the feed wrote it.
+   A "- 9to5Mac" or "- 9to5Google" ending is removed from the title first.
 4. `api.py`: `_store_with_dedup` picks the rule by feed. Same feed: `is_same_title`, both with a
    `published_at`, at most 12 hours apart. Different feed: `is_same_story`. Each
    hidden item is logged with both titles.
@@ -39,8 +39,8 @@ linear: ASTGL-224
 - **Numbers written differently count as different**, for example "65 billion" and "65bn",
   "#403" and "403", "(2026)" and "2026", or an added "- News24". The repeat is then visible.
 - **Two editions with one title can still be hidden when `published_at` is not the publish
-  date.** The parser fills in a missing day with today, so two entries that give only a time
-  look close. It can also hold an update date, when a feed gives no publish date or gives one
+  date.** The parser fills in parts a date leaves out: a time alone gets today's date, and a
+  month alone gets its first day. Two entries dated that way can look close. It can also hold an update date, when a feed gives no publish date or gives one
   in a form only the fetcher's fallback can read. The store does not record which date a feed
   gave, and recording it needs a schema change.
 
@@ -67,5 +67,7 @@ repeat that must stay hidden, tests before code, lint and the whole suite.
 - **Round 3:** trimming marks from those words made "<50" equal ">50", so nothing is trimmed.
   The 9to5 exception also matched "9to5am", so it now names the two sites.
 - **Round 4:** ignoring capitals made "5Gb/s" equal "5GB/s", so words with a digit keep theirs.
+- **Round 5:** straightening apostrophes had the same effect on those words, so they are now
+  compared before any clean-up.
 
-The steps above describe the rule after all four. `evals.md` did not change.
+The steps above describe the rule after all five. `evals.md` did not change.

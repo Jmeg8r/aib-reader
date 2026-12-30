@@ -109,14 +109,10 @@ def content_hash(title: str | None, summary: str | None) -> str:
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()
 
 
-def _tidy(title: str | None) -> str:
-    """Straight apostrophes and single spaces. Capitals stay."""
-    return " ".join((title or "").replace("\u2019", "'").replace("\u2018", "'").split())
-
-
 def normalize_title(title: str | None) -> str:
     """Lower case, straight apostrophes and single spaces, for comparison only."""
-    return _tidy(title).lower()
+    straight = (title or "").replace("\u2019", "'").replace("\u2018", "'")
+    return " ".join(straight.lower().split())
 
 
 def title_similarity(a: str | None, b: str | None) -> float:
@@ -129,19 +125,18 @@ def title_similarity(a: str | None, b: str | None) -> float:
 
 
 def _words_with_digits(title: str) -> list[str]:
-    """Words (split on spaces) with a digit or other numeric character, in order. Marks and
-    capitals stay, because they can change the meaning: "<50" and ">50", "5Gb/s" and "5GB/s".
-    """
+    """Words (split on spaces) with a digit or other numeric character, in order. Pass
+    the title as the feed wrote it, because marks and capitals can change the meaning: "<50"
+    and ">50", "5Gb/s" and "5GB/s"."""
     return [w for w in title.split() if any(c.isnumeric() for c in w)]
 
 
 def is_same_title(a: str | None, b: str | None) -> bool:
-    """True when two titles are equal, ignoring capitals except in words with digits. Blank
-    titles never match."""
-    left, right = _tidy(a), _tidy(b)
-    if not left or _words_with_digits(left) != _words_with_digits(right):
+    """True when two titles are equal, after ``normalize_title`` and their words with
+    digits are equal as written. Blank titles never match."""
+    if _words_with_digits(a or "") != _words_with_digits(b or ""):
         return False
-    return left.lower() == right.lower()
+    return normalize_title(a) != "" and normalize_title(a) == normalize_title(b)
 
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
@@ -151,7 +146,7 @@ def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THR
     WHY not parse the numbers: signs, units, dates and versions have too many forms, and a
     misread one hides a story. A number written another way only leaves a repeat visible.
     """
-    left, right = (_NINE_TO_FIVE_ENDING.sub("", _tidy(t)) for t in (a, b))
+    left, right = (_NINE_TO_FIVE_ENDING.sub("", (t or "").strip()) for t in (a, b))
     if not left or not right or _words_with_digits(left) != _words_with_digits(right):
         return False
     return title_similarity(left, right) >= threshold
