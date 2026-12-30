@@ -18,7 +18,7 @@ from datetime import timedelta
 from aib_reader._logging import get_logger
 from aib_reader._time import now_utc, to_utc
 from aib_reader.config import Config, load_config
-from aib_reader.dedup import is_same_story, normalize_title
+from aib_reader.dedup import is_same_story, is_same_title
 from aib_reader.fetcher import FetchResult, HttpxFetcher
 from aib_reader.models import Feed, Item
 from aib_reader.store.sqlite import SqliteStore
@@ -73,12 +73,11 @@ def _is_repeat(item: Item, earlier: Item) -> bool:
     """True when ``item`` repeats ``earlier``. Within one feed, similar titles are usually
     different entries of a series, so only the same title dated close in time counts.
     ``published_at`` can hold the feed's update or creation date, even for a feed that also
-    gives a publish date (see ``_parse_entry_date``). If either item has no date from its
-    feed, the item stays visible."""
+    gives a publish date, and the parser fills in parts a feed's date leaves out (see
+    ``_parse_entry_date``). If either ``published_at`` is empty, the item stays visible."""
     if item.feed_id != earlier.feed_id:
         return is_same_story(item.title, earlier.title)
-    title = normalize_title(item.title or "")
-    if not title or title != normalize_title(earlier.title or ""):
+    if not is_same_title(item.title, earlier.title):
         return False
     if item.published_at is None or earlier.published_at is None:
         return False

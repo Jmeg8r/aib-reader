@@ -46,7 +46,7 @@ FUZZY_TITLE_THRESHOLD = 85
 
 # WHY: some feeds add the site name to a title. These two have digits in theirs, which must
 # not count as a number the other title lacks.
-_NINE_TO_FIVE_ENDING = re.compile(r"(?:^|\s)[-|\u2013\u2014]\s9to5(?:mac|google)(?:\.com)?$")
+_NINE_TO_FIVE_ENDING = re.compile(r"(?:^|\s)[-|\u2013\u2014]\s9to5(?:mac|google)(?:\.com)?$", re.IGNORECASE)
 
 
 def _is_tracking_param(key: str) -> bool:
@@ -109,25 +109,39 @@ def content_hash(title: str | None, summary: str | None) -> str:
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()
 
 
-def normalize_title(title: str) -> str:
+def _tidy(title: str | None) -> str:
+    """Straight apostrophes and single spaces. Capitals stay."""
+    return " ".join((title or "").replace("\u2019", "'").replace("\u2018", "'").split())
+
+
+def normalize_title(title: str | None) -> str:
     """Lower case, straight apostrophes and single spaces, for comparison only."""
-    straight = title.replace("\u2019", "'").replace("\u2018", "'")
-    return " ".join(straight.lower().split())
+    return _tidy(title).lower()
 
 
 def title_similarity(a: str | None, b: str | None) -> float:
     """0-100 similarity between two whole titles, in any word order. Words that only one
     title has lower the score. A missing or blank title scores 0."""
-    left, right = normalize_title(a or ""), normalize_title(b or "")
+    left, right = normalize_title(a), normalize_title(b)
     if not left or not right:
         return 0.0
     return float(fuzz.token_sort_ratio(left, right))
 
 
 def _words_with_digits(title: str) -> list[str]:
-    """Words (split on spaces) with a digit or other numeric character, in order. Marks
-    touching a word stay on it: they can change the number, as in "<50" and ">50"."""
+    """Words (split on spaces) with a digit or other numeric character, in order. Marks and
+    capitals stay, because they can change the meaning: "<50" and ">50", "5Gb/s" and "5GB/s".
+    """
     return [w for w in title.split() if any(c.isnumeric() for c in w)]
+
+
+def is_same_title(a: str | None, b: str | None) -> bool:
+    """True when two titles are equal, ignoring capitals except in words with digits. Blank
+    titles never match."""
+    left, right = _tidy(a), _tidy(b)
+    if not left or _words_with_digits(left) != _words_with_digits(right):
+        return False
+    return left.lower() == right.lower()
 
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
@@ -137,7 +151,7 @@ def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THR
     WHY not parse the numbers: signs, units, dates and versions have too many forms, and a
     misread one hides a story. A number written another way only leaves a repeat visible.
     """
-    left, right = (_NINE_TO_FIVE_ENDING.sub("", normalize_title(t or "")) for t in (a, b))
+    left, right = (_NINE_TO_FIVE_ENDING.sub("", _tidy(t)) for t in (a, b))
     if not left or not right or _words_with_digits(left) != _words_with_digits(right):
         return False
     return title_similarity(left, right) >= threshold
