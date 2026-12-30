@@ -3,7 +3,7 @@ change: 2026-12-30-fetch-isolation-and-304-validators
 status: accepted
 track: T1
 intent: ./intent.md
-linear: pending
+linear: ASTGL-212
 ---
 # Plan: isolate bad feed URLs in a poll and keep validators across a 304
 

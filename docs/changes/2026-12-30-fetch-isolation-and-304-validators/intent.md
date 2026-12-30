@@ -4,7 +4,7 @@ status: accepted
 track: T1
 author: james
 accepted_by: claude
-linear: pending
+linear: ASTGL-212
 source: conversation
 build: done
 chatprd:
