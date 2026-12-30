@@ -18,9 +18,8 @@ linear: ASTGL-224
 3. `dedup.py`: titles are compared in lower case, with curly apostrophes made straight and
    spaces collapsed. `title_similarity` uses `token_sort_ratio`, which counts extra words
    against the match. The threshold goes from 92 to 85. `is_same_story` also needs every
-   word with a digit to be the same in both titles, as written and in order. Quotes and
-   brackets around the word and punctuation after it do not count. A 9to5Mac or 9to5Google
-   ending is removed from the title first.
+   word with a digit to be the same in both titles, in order, with any marks that touch
+   the word. A "- 9to5Mac" or "- 9to5Google" ending is removed from the title first.
 4. `api.py`: `_store_with_dedup` picks the rule by feed. Same feed: same title, both with a
    `published_at`, at most 12 hours apart. Different feed: `is_same_story`. Each
    hidden item is logged with both titles.
@@ -34,11 +33,13 @@ linear: ASTGL-224
   "Google is a Leader in..." at 87.2. No threshold separates these from true repeats, which
   score as low as 85.
 - **One different word can still match across feeds** when it has no digit: "up" and "down",
-  "minus" added, or a number written as a word. This is the same limit as the line above.
+  "minus" added, a number written as a word, or a sign with a space before the number. This
+  is the same limit as the line above.
 - **Numbers written differently count as different**, for example "65 billion" and "65bn",
-  "#403" and "403", or an added "- News24". The repeat is then visible.
-- **Two editions with one title can still be hidden in a feed that gives only update dates**,
-  if both were updated within 12 hours. The store does not record which date a feed gave,
+  "#403" and "403", "(2026)" and "2026", or an added "- News24". The repeat is then visible.
+- **Two editions with one title can still be hidden when `published_at` holds update dates**
+  at most 12 hours apart. That happens when a feed gives no publish date, or gives one in a
+  form only the fetcher's fallback can read. The store does not record which date a feed gave,
   and recording it needs a schema change.
 
 ## Agent pattern
@@ -51,7 +52,7 @@ repeat that must stay hidden, tests before code, lint and the whole suite.
 ## Options not taken
 - **Never match within a feed** (the review's suggestion): it would show the 410 stored pairs
   whose titles match after the clean-up in step 3 (408 match on case and outer spaces alone).
-  278 of the 410 were published within 12 hours of each other.
+  278 of the 410 have `published_at` values at most 12 hours apart.
 - **A 72-hour limit between feeds:** it changed none of the stored pairs, so it adds nothing.
 - **A minimum title length:** whole-title scoring already separates the short titles seen,
   such as "D-Day" and "My Parents and D-Day" (40).
@@ -61,5 +62,7 @@ repeat that must stay hidden, tests before code, lint and the whole suite.
   and used `casefold`. Each one hid different stories.
 - **Round 2:** reading numbers out of titles kept missing forms (signs, ".5", "2hr30min"), so
   the code no longer reads them. It compares whole words that contain a digit.
+- **Round 3:** trimming marks from those words made "<50" equal ">50", so nothing is trimmed.
+  The 9to5 exception also matched "9to5am", so it now names the two sites.
 
-The steps above describe the rule after both. `evals.md` did not change.
+The steps above describe the rule after all three. `evals.md` did not change.

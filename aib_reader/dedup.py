@@ -44,14 +44,9 @@ _TRACKING_EXACT = {
 # often differ by a publisher name or a first name, which scores in the high 80s.
 FUZZY_TITLE_THRESHOLD = 85
 
-# WHY: some feeds add the site name to a title. The 9to5 sites have digits in theirs, which
-# must not count as a number the other title lacks.
-_NINE_TO_FIVE_ENDING = re.compile(r"(?:^|\s)[-|\u2013\u2014]\s9to5[a-z]+(?:\.com)?$")
-
-# Marks around a word that are not part of a number. A leading sign, currency symbol or
-# decimal point is part of it, so those are only removed from the end.
-_QUOTES_AND_BRACKETS = "\"'\u201c\u201d()[]{}<>\u00ab\u00bb"
-_END_MARKS = _QUOTES_AND_BRACKETS + ".,:;!?\u2026"
+# WHY: some feeds add the site name to a title. These two have digits in theirs, which must
+# not count as a number the other title lacks.
+_NINE_TO_FIVE_ENDING = re.compile(r"(?:^|\s)[-|\u2013\u2014]\s9to5(?:mac|google)(?:\.com)?$")
 
 
 def _is_tracking_param(key: str) -> bool:
@@ -130,9 +125,9 @@ def title_similarity(a: str | None, b: str | None) -> float:
 
 
 def _words_with_digits(title: str) -> list[str]:
-    """Words that contain a digit or other numeric character, as written and in order."""
-    words = (w.lstrip(_QUOTES_AND_BRACKETS).rstrip(_END_MARKS) for w in title.split())
-    return [w for w in words if any(c.isnumeric() for c in w)]
+    """Words (split on spaces) with a digit or other numeric character, in order. Marks
+    touching a word stay on it: they can change the number, as in "<50" and ">50"."""
+    return [w for w in title.split() if any(c.isnumeric() for c in w)]
 
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
@@ -143,7 +138,7 @@ def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THR
     misread one hides a story. A number written another way only leaves a repeat visible.
     """
     left, right = (_NINE_TO_FIVE_ENDING.sub("", normalize_title(t or "")) for t in (a, b))
-    if _words_with_digits(left) != _words_with_digits(right):
+    if not left or not right or _words_with_digits(left) != _words_with_digits(right):
         return False
     return title_similarity(left, right) >= threshold
 
