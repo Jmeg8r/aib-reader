@@ -16,7 +16,9 @@ chatprd_review_attempts: 0
 risk: low
 risk_reason: "If the fix is wrong, a poll either still aborts on a bad URL or refetches unchanged feeds, which is today's behaviour; no stored item is changed or removed."
 touches:
+  - aib_reader/dedup.py
   - aib_reader/fetcher.py
+  - tests/test_dedup.py
   - tests/test_fetcher.py
   - tests/test_poll.py
 ---

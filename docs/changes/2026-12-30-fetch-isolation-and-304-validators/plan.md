@@ -72,3 +72,15 @@ none
   validators after a 200 that sends none.
 - Validating URLs in `add_feed`: changes what the public function accepts; left for its
   own change.
+
+## Deviations
+
+- Codex review round 1 (commit 7a070ea) found that `https://example.com:port/feed` in
+  `feeds.yaml` still aborted `poll_feeds`: `canonical_url` raised `ValueError` when
+  reading the port (`aib_reader/dedup.py`), in `load_feeds_yaml`, before the fetcher was
+  reached. The plan named `aib_reader/fetcher.py` as the only library file. Added:
+  a guard in `canonical_url` that returns the stripped URL when the port cannot be
+  parsed, `test_canonical_url_does_not_raise_on_unparseable_port` in
+  `tests/test_dedup.py`, and `test_poll_isolates_malformed_feed_url` in
+  `tests/test_poll.py`, which runs all three malformed URLs through the real
+  load, upsert, fetch and store path. Red commit for these: 11e93e7.
