@@ -5,6 +5,7 @@ store -> record health. No real requests are made."""
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -300,7 +301,9 @@ def test_same_feed_blank_titles_never_match():
     assert not api_mod._is_repeat(blank.model_copy(update={"id": "b", "title": "\t"}), blank)
 
 
-def test_hiding_an_item_is_logged_with_both_titles(tmp_path, caplog):
+def test_hiding_an_item_is_logged_with_both_titles(tmp_path, caplog, monkeypatch):
+    # The package logger does not propagate, so pytest sees its records only if it does here.
+    monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
     with caplog.at_level("INFO", logger="aib_reader.api"):
         _visible(tmp_path, ("f1", "Rust 1.100", timedelta(0)), ("f2", "RUST 1.100", timedelta(0)))
     assert any("Rust 1.100" in m and "RUST 1.100" in m for m in caplog.messages)

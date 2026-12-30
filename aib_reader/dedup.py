@@ -44,14 +44,14 @@ _TRACKING_EXACT = {
 # often differ by a publisher name or a first name, which scores in the high 80s.
 FUZZY_TITLE_THRESHOLD = 85
 
-# WHY: some feeds add a site name shaped like "9to5Mac" to a title. Its digits must not
-# make two titles differ.
-_DIGIT_NAME = re.compile(r"(?<![^\W_])\d+[a-z]{2,}\d+[a-z]+", re.IGNORECASE | re.ASCII)
+# WHY: some feeds add the site name to a title. The 9to5 sites have digits in theirs, which
+# must not count as a number the other title lacks.
+_NINE_TO_FIVE_ENDING = re.compile(r"(?:^|\s)[-|\u2013\u2014]\s9to5[a-z]+(?:\.com)?$")
 
-# A whole number as written, so "3.2" and "2.3" differ. The ranges are the one-character
-# fractions, such as a half or three quarters, which \d does not match.
-_DIGIT = r"[\d\u00bc-\u00be\u2150-\u215e]"
-_TITLE_NUMBER = re.compile(rf"{_DIGIT}+(?:[-\u2013.,:/]{_DIGIT}+)*")
+# Marks around a word that are not part of a number. A leading sign, currency symbol or
+# decimal point is part of it, so those are only removed from the end.
+_QUOTES_AND_BRACKETS = "\"'\u201c\u201d()[]{}<>\u00ab\u00bb"
+_END_MARKS = _QUOTES_AND_BRACKETS + ".,:;!?\u2026"
 
 
 def _is_tracking_param(key: str) -> bool:
@@ -122,23 +122,30 @@ def normalize_title(title: str) -> str:
 
 def title_similarity(a: str | None, b: str | None) -> float:
     """0-100 similarity between two whole titles, in any word order. Words that only one
-    title has lower the score."""
-    if not a or not b:
+    title has lower the score. A missing or blank title scores 0."""
+    left, right = normalize_title(a or ""), normalize_title(b or "")
+    if not left or not right:
         return 0.0
-    return float(fuzz.token_sort_ratio(normalize_title(a), normalize_title(b)))
+    return float(fuzz.token_sort_ratio(left, right))
 
 
-def _title_numbers(title: str) -> list[str]:
-    """The numbers in a title, in order, without those in a name like "9to5Mac"."""
-    return _TITLE_NUMBER.findall(_DIGIT_NAME.sub(" ", title))
+def _words_with_digits(title: str) -> list[str]:
+    """Words that contain a digit or other numeric character, as written and in order."""
+    words = (w.lstrip(_QUOTES_AND_BRACKETS).rstrip(_END_MARKS) for w in title.split())
+    return [w for w in words if any(c.isnumeric() for c in w)]
 
 
 def is_same_story(a: str | None, b: str | None, threshold: int = FUZZY_TITLE_THRESHOLD) -> bool:
-    """True when two titles from different feeds are near-identical and carry the same
-    numbers in the same order. Caller must also bound this by time window + category."""
-    if not a or not b or _title_numbers(a) != _title_numbers(b):
+    """True when two titles from different feeds are near-identical and every word with a
+    digit is the same in both. Caller must also bound this by time window + category.
+
+    WHY not parse the numbers: signs, units, dates and versions have too many forms, and a
+    misread one hides a story. A number written another way only leaves a repeat visible.
+    """
+    left, right = (_NINE_TO_FIVE_ENDING.sub("", normalize_title(t or "")) for t in (a, b))
+    if _words_with_digits(left) != _words_with_digits(right):
         return False
-    return title_similarity(a, b) >= threshold
+    return title_similarity(left, right) >= threshold
 
 
 def feed_id(url: str) -> str:

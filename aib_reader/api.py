@@ -71,13 +71,13 @@ def _flood_cap(items: list[Item], *, is_first_fetch: bool, horizon_days: int) ->
 
 def _is_repeat(item: Item, earlier: Item) -> bool:
     """True when ``item`` repeats ``earlier``. Within one feed, similar titles are usually
-    different entries of a series, so only the same title published close in time counts.
-    Without both publish dates that is unknown, and the item stays visible."""
+    different entries of a series, so only the same title dated close in time counts.
+    ``published_at`` can hold the feed's update or creation date (see ``fetcher.py``). If
+    either item has no date from its feed, the item stays visible."""
     if item.feed_id != earlier.feed_id:
         return is_same_story(item.title, earlier.title)
-    if not item.title or not earlier.title:
-        return False
-    if normalize_title(item.title) != normalize_title(earlier.title):
+    title = normalize_title(item.title or "")
+    if not title or title != normalize_title(earlier.title or ""):
         return False
     if item.published_at is None or earlier.published_at is None:
         return False
@@ -100,6 +100,10 @@ def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
         store.add_item(item)
         if survivor is not None:
             store.assign_survivor(item.id, survivor.id)
+            log.info(
+                "dedup: hid %r (%s) behind %r (%s)",
+                item.title, item.id, survivor.title, survivor.id,
+            )
         else:
             new_count += 1
             candidates.append(item)  # so later items in this batch dedup against it

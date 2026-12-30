@@ -109,7 +109,7 @@ subset), require a minimum title length, and never fuzzy-match two entries from 
 feed.
 
 **Fixed for new items** in `docs/changes/2026-12-30-fuzzy-dedup/`. The rule built there
-differs from the direction above: within one feed, the same title published at most 12 hours
+differs from the direction above: within one feed, the same title dated at most 12 hours
 apart still counts as a repeat, and there is no minimum length. Items hidden before the fix
 stay hidden.
 
