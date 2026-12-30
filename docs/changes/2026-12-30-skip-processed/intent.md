@@ -18,6 +18,7 @@ risk_reason: "if the filter is wrong a consumer sees a story twice or misses one
 touches:
   - aib_reader/api.py
   - aib_reader/mcp_server.py
+  - aib_reader/models.py
   - aib_reader/store/__init__.py
   - aib_reader/store/sqlite.py
   - tests/
@@ -58,7 +59,8 @@ consumer has marked. The MCP `recent_items` tool takes the same option.
 - The other findings in that review.
 
 ## Success signals
-- The new tests fail on `1295004` and pass on the branch.
+- The new tests for the option fail on `1295004`, the control for the unchanged default
+  passes there, and all of them pass on the branch.
 - `uv run pytest` passes with at least 104 tests, and `uv run ruff check .` is clean.
 
 ## Open questions

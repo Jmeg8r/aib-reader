@@ -46,4 +46,11 @@ default, both entry points, tests before code, lint and the whole suite.
 
 ## Deviations
 - `evals.md` was reopened once to add a missing `-q` to E8, before any code commit.
-- Both halves were rehearsed in a scratch clone first, so every row had passed once.
+- Both halves were rehearsed in a scratch clone first, where the command rows E1 to E5, E7
+  and the corrected E8 passed. E6 and E9 need the real commits and the pull request.
+- Codex round 1: the empty-name check moved from the API into the store, so direct callers
+  get it too, and the exported `RecentItemsQuery` gained the field.
+- Known limit: through MCP, a consumer named `null` cannot be excluded, because the SDK
+  reads the text "null" in any optional argument as unset (`category` too). Typing the
+  argument as plain text would fix that but refuse a real JSON null, which clients send for
+  unset options. The tool's description states the limit, and a test pins it.
