@@ -1,0 +1,78 @@
+---
+change: 2026-12-30-gate-kit-sync
+status: draft
+track: T3
+intent: ./intent.md
+accepted_by:
+linear: ASTGL-213
+skills_in_force: []
+chatprd:
+chatprd_pushed_at:
+chatprd_pushed_sha256:
+chatprd_review:
+chatprd_review_status:
+chatprd_review_attempts: 0
+---
+# Spec: track the gate kit in aib-reader, synced from kit main
+
+## Flagged concerns
+
+**C1. The kit replaces this repo's `.coderabbit.yaml`.** `main` has a 12-line policy file
+(assertive profile, request-changes workflow, auto review). The kit template is 201 lines.
+*Ruling:* take the kit's file, as PR 8 did. The repo's file has no repo-specific rule the
+template lacks a setting for; the kit is the fleet standard.
+
+**C2. Untracked kit files in the main checkout sit at the tracked paths.** After the
+merge, a pull in that checkout fails with "untracked working tree files would be
+overwritten". *Ruling:* out of scope here; back up and remove them, by explicit list, on
+James's yes, before the main checkout pulls. This change does not touch that checkout.
+
+**C3. The workflow lands in `.github/workflows`.** The kit's provisioner writes to
+`.forgejo/workflows` only when that directory already exists; this repo has neither.
+PR 8's `.github/workflows/secret-scan.yml` produced the forge status
+`secret-scan / scan (pull_request)` with state success, so the forge runs it from there.
+*Ruling:* use `.github/workflows`.
+
+**C4. The provisioner is not run.** `10-repo-init.sh --no-remote` would also rewrite
+`core.hooksPath` and reinstall hooks in the shared `.git` directory, which every worktree
+and session of this repo uses. *Ruling:* copy the files by the provisioner's own mapping
+and leave hook installation as it is; the installed hooks already call lefthook.
+
+**C5. Kit-wide hardening that lives only in other repos.** A 2026-11-08 note records that
+some fleet repos carry gate hardening that never reached the kit. aib-reader has no
+tracked kit to compare, so nothing here can regress; PR 6 and PR 8 are older kit builds,
+not local hardening. *Ruling:* accept.
+
+**C6. Policy not applied: security-review.** *Ruling:* accept. Every file is a verbatim
+kit copy checked by hash; an attacker-style Codex review covers the change (E10).
+
+**C7. `node-gates.sh` is new since PR 8 and this repo has no Node code.** It is part of
+the kit's required script list and `lefthook.yml` calls it. *Ruling:* include it; leaving
+it out would break the atomic set.
+
+## Requirements
+- **R1.** These 13 paths exist and each equals its kit template at `66e27a2` by blob
+  hash: `.coderabbit.yaml`, `lefthook.yml`, `.gitleaks.toml`,
+  `.github/workflows/secret-scan.yml`, `.github/pull_request_template.md`, and under
+  `scripts/`: `check-big-files.sh`, `gitleaks-guard.sh`, `gitleaks-version.env`,
+  `node-gates.sh`, `scan-staged-binaries.sh`, `selftest-binary-scan.sh`,
+  `selftest-no-big-files.sh`, `test-gitleaks-guard.sh`.
+- **R2.** The seven `scripts/*.sh` kit files are tracked with mode 100755.
+- **R3.** `.gitignore` contains the kit's five ignore lines.
+- **R4.** Nothing else changes outside this change folder.
+- **R5.** The kit's own checks pass in this repo, and the repo's tests still pass.
+- **R6.** The forge reports a successful `secret-scan` status for the PR head.
+
+## Design
+One commit adds the 13 files and the `.gitignore` lines. No library code changes.
+
+## Security and data
+No secrets are added. `scripts/gitleaks-version.env` holds version pins and public
+checksums. The workflow runs on the forge runner with the repository's default token.
+
+## Acceptance checks
+R1 to R6 as rows E1 to E9 of evals.md, an attacker-style Codex review (E10), and a live
+check after the merge that a commit in a fresh worktree runs the gates (E11).
+
+## Open questions
+None.
