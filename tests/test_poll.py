@@ -227,9 +227,9 @@ def test_flood_cap_noop_after_first_fetch():
 # --- which items count as repeats --------------------------------------------
 
 
-def _visible(tmp_path, *entries: tuple[str, str, timedelta | None]) -> list[str]:
+def _visible(tmp_path: Path, *entries: tuple[str, str, timedelta | None]) -> list[str]:
     """Store (feed id, title, age) entries one batch at a time and return the ids of
-    the visible ones, named i0, i1, ... in the order given. No age: no publish date."""
+    the visible ones, named i0, i1, ... in the order given. No age: no date from the feed."""
     store = SqliteStore(tmp_path / "dedup.db")
     store.init_schema()
     feeds = {
@@ -244,7 +244,7 @@ def _visible(tmp_path, *entries: tuple[str, str, timedelta | None]) -> list[str]
     return sorted(it.id for it in store.recent_items(since=NOW - timedelta(days=3), limit=50))
 
 
-def test_same_feed_similar_titles_all_stay_visible(tmp_path):
+def test_same_feed_similar_titles_all_stay_visible(tmp_path: Path):
     ending = "Products Could Allow for Arbitrary Code Execution"
     hour = timedelta(hours=1)
     assert _visible(
@@ -255,13 +255,13 @@ def test_same_feed_similar_titles_all_stay_visible(tmp_path):
     ) == ["i0", "i1", "i2"]
 
 
-def test_same_feed_repeat_hidden_at_12_hours(tmp_path):
+def test_same_feed_repeat_hidden_at_12_hours(tmp_path: Path):
     assert _visible(
         tmp_path, ("f1", "Further reading", timedelta(hours=12)), ("f1", "Further reading", timedelta(0))
     ) == ["i0"]
 
 
-def test_same_feed_repeat_visible_past_12_hours(tmp_path):
+def test_same_feed_repeat_visible_past_12_hours(tmp_path: Path):
     assert _visible(
         tmp_path,
         ("f1", "Further reading", timedelta(hours=12, minutes=1)),
@@ -269,7 +269,7 @@ def test_same_feed_repeat_visible_past_12_hours(tmp_path):
     ) == ["i0", "i1"]
 
 
-def test_cross_feed_repeat_still_hidden(tmp_path):
+def test_cross_feed_repeat_still_hidden(tmp_path: Path):
     title = "Burnham and Macron to meet as Bayeux Tapestry unveiled"
     assert _visible(
         tmp_path,
@@ -279,13 +279,13 @@ def test_cross_feed_repeat_still_hidden(tmp_path):
 
 
 @pytest.mark.parametrize("ages", [(None, None), (timedelta(0), None), (None, timedelta(0))])
-def test_same_feed_repeat_needs_both_publish_dates(tmp_path, ages):
+def test_same_feed_repeat_needs_both_feed_dates(tmp_path: Path, ages: tuple[timedelta | None, timedelta | None]):
     # Every entry in one response shares a fetch time, so it says nothing about closeness.
     entries = [("f1", "Further reading", age) for age in ages]
     assert _visible(tmp_path, *entries) == ["i0", "i1"]
 
 
-def test_same_feed_titles_that_casefold_to_the_same_text_stay_visible(tmp_path):
+def test_same_feed_titles_that_casefold_to_the_same_text_stay_visible(tmp_path: Path):
     hour = timedelta(hours=1)
     assert _visible(tmp_path, ("f1", "Neue Maße", hour), ("f1", "Neue Masse", hour)) == ["i0", "i1"]
 
@@ -301,7 +301,9 @@ def test_same_feed_blank_titles_never_match():
     assert not api_mod._is_repeat(blank.model_copy(update={"id": "b", "title": "\t"}), blank)
 
 
-def test_hiding_an_item_is_logged_with_both_titles(tmp_path, caplog, monkeypatch):
+def test_hiding_an_item_is_logged_with_both_titles(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+):
     # The package logger does not propagate, so pytest sees its records only if it does here.
     monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
     with caplog.at_level("INFO", logger="aib_reader.api"):

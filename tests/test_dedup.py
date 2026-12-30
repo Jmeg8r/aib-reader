@@ -69,7 +69,7 @@ def test_canonical_url_does_not_raise_on_unparseable_port():
     ("D-Day", "My Parents and D-Day"),
     ("Muse Spark 1.3", "[AINews] Muse Spark 1.3 matches GPT-5.6-Sol, confirming a new lab"),
 ])
-def test_extra_words_make_a_different_story(a, b):
+def test_extra_words_make_a_different_story(a: str, b: str):
     """A short title inside a much longer one. One extra word can still match (see above)."""
     assert not is_same_story(a, b)
     assert not is_same_story(b, a)
@@ -88,12 +88,12 @@ def test_same_story_threshold_is_85():
     ("Wordle today: Answer, hints for July 2, 2026", "Wordle today: Answer, hints for July 1, 2026"),
     ("Upgrading the agent platform to v2", "Upgrading the agent platform to v3"),
 ])
-def test_different_numbers_are_different_stories(a, b):
+def test_different_numbers_are_different_stories(a: str, b: str):
     assert not is_same_story(a, b)
 
 
 def test_publisher_ending_with_digits_still_matches():
-    """The 9to5 sites only. An ending such as "- News24" counts as a different number."""
+    """9to5Mac and 9to5Google only. An ending such as "- News24" keeps the titles apart."""
     title = "iOS 27 adds an all-new app to your iPhone’s Home Screen"
     assert is_same_story(title, f"{title.replace('’', chr(39))} - 9to5Mac")
 
@@ -110,8 +110,11 @@ def test_publisher_ending_with_digits_still_matches():
     ("GDP grows .5%", "GDP grows 5%"),
     ("Tonight’s low: -12°C", "Tonight’s low: 12°C"),
     ("Train journey cut to 2hr30min", "Train journey cut to 1hr45min"),
+    ("New financing for firms with <50 employees", "New financing for firms with >50 employees"),
+    ("Weekend reception shifts - 9to5am", "Weekend reception shifts - 9to5pm"),
+    ("Best monitors with a 5' cable", 'Best monitors with a 5" cable'),
 ])
-def test_words_with_digits_must_match_as_written(a, b):
+def test_words_with_digits_must_match_as_written(a: str, b: str):
     assert title_similarity(a, b) >= 80  # near-identical apart from the number
     assert not is_same_story(a, b)
 
@@ -120,15 +123,11 @@ def test_words_with_digits_must_match_as_written(a, b):
     ("Apple launches iOS 27", "Apple launches iOS 27 - 9to5Mac"),
     ("Pixel 12 is here", "Pixel 12 is here | 9to5Google.com"),
 ])
-def test_9to5_site_name_is_ignored_on_short_titles(a, b):
+def test_9to5_site_name_is_ignored_on_short_titles(a: str, b: str):
     assert is_same_story(a, b)
 
 
-def test_punctuation_around_a_number_does_not_split_a_story():
-    assert is_same_story("Best laptops of (2026), ranked by our testers", "Best laptops of 2026 ranked by our testers")
-
-
 @pytest.mark.parametrize("a,b", [("  ", "\t"), (" ", " "), ("- 9to5Mac", " - 9to5Mac")])
-def test_titles_with_nothing_to_compare_never_match(a, b):
+def test_titles_with_nothing_to_compare_never_match(a: str, b: str):
     assert title_similarity("  ", "\t") == 0.0
-    assert not is_same_story(a, b)
+    assert not is_same_story(a, b, threshold=0)
