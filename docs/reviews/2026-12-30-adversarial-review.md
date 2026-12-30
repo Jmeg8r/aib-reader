@@ -74,10 +74,11 @@ the worst feeds had failed 205 polls in a row.
 `dedup.py:100` scores titles with `fuzz.token_set_ratio`, which returns 100 whenever one
 title's words are a subset of the other's. `api.py:79` treats a score of 92 or more as
 "same story" and hides the item being inserted behind the first matching candidate
-already in the pool. That pool holds the survivors from the last three days, newest
-publish time first (`store/sqlite.py:398`), followed by the survivors added earlier in
-the same batch (`api.py:85`). So the winner is the first match in that order, which is
-neither the oldest story nor the first one stored: on 2026-12-30, 1,420 of 7,172 hidden
+already in the pool. That pool starts with up to 200 survivors from the last three days
+whose feed shares a category with this one, newest first by publish time, or by fetch
+time where that is missing (`store/sqlite.py:381-403`). Survivors added earlier in the
+same batch follow (`api.py:85`). The winner is the first match in that order, which need
+not be the oldest story or the first one stored: on 2026-12-30, 1,420 of 7,172 hidden
 rows had a publish time earlier than their survivor's.
 
 - `'D-Day'` vs `'My Parents and D-Day'` scores 100.
