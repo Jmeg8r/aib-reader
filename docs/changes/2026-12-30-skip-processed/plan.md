@@ -50,7 +50,5 @@ default, both entry points, tests before code, lint and the whole suite.
   and the corrected E8 passed. E6 and E9 need the real commits and the pull request.
 - Codex round 1: the empty-name check moved from the API into the store, so direct callers
   get it too, and the exported `RecentItemsQuery` gained the field.
-- Known limit: through MCP, a consumer named `null` cannot be excluded, because the SDK
-  reads the text "null" in any optional argument as unset (`category` too). Typing the
-  argument as plain text would fix that but refuse a real JSON null, which clients send for
-  unset options. The tool's description states the limit, and a test pins it.
+- Codex round 2: the MCP argument keeps the text "null" as a name while still accepting a
+  JSON null. The SDK would otherwise read that text as unset and drop the filter.
