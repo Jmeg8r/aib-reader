@@ -365,9 +365,18 @@ class SqliteStore:
         conn.commit()
         return item.id
 
-    def item_exists(self, item_id: str) -> bool:
-        conn = self.connect()
-        return conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone() is not None
+    def stored_entry(self, item_id: str) -> tuple[str, str | None] | None:
+        """The feed id and guid stored under ``item_id``, or None when it is not stored."""
+        row = self.connect().execute("SELECT feed_id, guid FROM items WHERE id = ?", (item_id,)).fetchone()
+        return None if row is None else (row[0], row[1])
+
+    def entry_exists(self, feed_id: str, canonical_url: str, guid: str) -> bool:
+        """True when this feed's entry is stored, under whichever id it was given."""
+        row = self.connect().execute(
+            "SELECT 1 FROM items WHERE feed_id = ? AND guid = ? AND canonical_url = ?",
+            (feed_id, guid, canonical_url),
+        ).fetchone()
+        return row is not None
 
     def assign_survivor(self, dup_id: str, survivor_id: str) -> None:
         """Point a fuzzy-duplicate row at its survivor, removing it from queries."""

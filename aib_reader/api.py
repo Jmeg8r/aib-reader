@@ -96,7 +96,14 @@ def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
     since = now_utc() - timedelta(days=_FUZZY_WINDOW_DAYS)
     candidates = store.recent_items_for_feed_categories(feed.categories, since=since)
     for item in items:
-        if store.item_exists(item.id):
+        if item.canonical_url and item.guid and store.entry_exists(item.feed_id, item.canonical_url, item.guid):
+            continue  # stored already, whichever id it was given
+        stored = store.stored_entry(item.id)
+        if stored is not None:
+            stored_feed, stored_guid = stored
+            if stored_feed == item.feed_id and stored_guid != item.guid:
+                log.info("dedup: skipped %r (guid %r), its link is stored with guid %r",
+                         item.title, item.guid, stored_guid)
             continue  # exact duplicate (same canonical_url/guid/content)
         survivor = next((c for c in candidates if _is_repeat(item, c)), None)
         store.add_item(item)
