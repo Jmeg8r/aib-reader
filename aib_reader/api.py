@@ -159,8 +159,6 @@ def fetch_recent_items(
     ``mark_processed`` are left out, before ``limit`` applies. By default
     processed items are returned. An empty name raises ``ValueError``.
     """
-    if exclude_processed_by is not None and not exclude_processed_by:
-        raise ValueError("`exclude_processed_by` must be a non-empty consumer name or None")
     from aib_reader._time import parse_since  # local import keeps module load light
 
     cutoff = parse_since(since)

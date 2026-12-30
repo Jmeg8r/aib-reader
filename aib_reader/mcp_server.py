@@ -39,7 +39,8 @@ def recent_items(
     exclude_processed_by: str | None = None,
 ) -> list[dict]:
     """Newest-first, dedupped recent items. ``since`` = '24h'/'7d'/'2w' or ISO-8601.
-    ``exclude_processed_by`` leaves out items that consumer has marked processed."""
+    ``exclude_processed_by`` leaves out items that consumer has marked processed. A
+    consumer named "null" cannot be used here: the MCP SDK reads that text as unset."""
     log.info(
         "mcp:recent_items since=%s limit=%s category=%s exclude_processed_by=%s",
         since, limit, category, exclude_processed_by,

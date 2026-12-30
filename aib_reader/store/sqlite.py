@@ -410,6 +410,10 @@ class SqliteStore:
         category: str | None = None,
         exclude_processed_by: str | None = None,
     ) -> list[Item]:
+        # Refused here so every caller gets it: a blank setting would otherwise match no
+        # consumer and return processed items without a word.
+        if exclude_processed_by is not None and not exclude_processed_by:
+            raise ValueError("`exclude_processed_by` must be a non-empty consumer name or None")
         conn = self.connect()
         params: list = [_iso(since)]
         # WHY in the query and not on its result: LIMIT must count only the rows the
