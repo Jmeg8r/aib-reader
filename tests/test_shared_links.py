@@ -51,7 +51,8 @@ class Feeds:
 
     def poll(self, log: list[Entry], other: list[Entry] | None = None) -> list[Item]:
         self.entries = {"log": log, "other": other or []}
-        poll_feeds()
+        summary = poll_feeds()
+        assert (summary.feeds_polled, summary.feeds_failed) == (2, 0)
         return fetch_recent_items(since="7d")
 
 
@@ -205,6 +206,16 @@ def test_skip_log_names_a_guid_when_an_entry_without_one_was_stored_first(
     with caplog.at_level("INFO", logger="aib_reader.api"):
         feeds.poll([V3])
     assert any("tag:v3" in m and "tag:v1" in m for m in caplog.messages)
+
+
+def test_skip_log_says_when_the_stored_entry_has_no_guid(
+    feeds: Feeds, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feeds.poll([("", PAGE, "No guid here")])
+    monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
+    with caplog.at_level("INFO", logger="aib_reader.api"):
+        feeds.poll([V1])
+    assert any("tag:v1" in m and "stored without a guid" in m for m in caplog.messages)
 
 
 def test_skip_log_does_not_name_a_link_that_is_not_stored(
