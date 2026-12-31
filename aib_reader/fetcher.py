@@ -12,6 +12,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from io import BytesIO
 from typing import Protocol
 from urllib.parse import unquote, urlencode, urlsplit
 
@@ -214,7 +215,10 @@ def _is_feed(parsed: feedparser.FeedParserDict) -> bool:
     """
     if any(_has_any(entry, "title", "link", "id", "summary") for entry in parsed.entries):
         return True
-    return bool(parsed.get("version")) and _has_any(parsed.feed, "title", "link")
+    own_links = [link for link in parsed.feed.get("links", []) if link.get("rel") == "self"]
+    return bool(parsed.get("version")) and (
+        _has_any(parsed.feed, "title", "link") or any(_has_any(link, "href") for link in own_links)
+    )
 
 
 class HttpxFetcher:
@@ -269,7 +273,7 @@ class HttpxFetcher:
                 resp = await client.get(request_url, headers=headers)
         except TimeoutError:
             error = f"no complete answer within {self.deadline:g} seconds"
-            log.warning("feed %s: %s", feed.title or feed.id, error)
+            log.warning("feed %s: %s", feed.id, error)
             return FetchResult(feed_id=feed.id, ok=False, error=error)
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             # WHY the two extra types: a malformed feed URL raises httpx.InvalidURL
@@ -299,7 +303,8 @@ class HttpxFetcher:
 
         fetched_at = now_utc()
         try:
-            parsed = feedparser.parse(resp.content)
+            # As a stream: feedparser takes plain bytes for a file name first, and would open it.
+            parsed = feedparser.parse(BytesIO(resp.content))
         except Exception as exc:  # feedparser is tolerant but guard anyway
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"parse error: {type(exc).__name__}: {exc}")
@@ -308,12 +313,12 @@ class HttpxFetcher:
         # only treat it as failure when nothing was salvageable.
         if parsed.bozo and not parsed.entries:
             reason = getattr(parsed, "bozo_exception", "malformed feed")
-            log.warning("feed %s: unparseable: %s", feed.title or feed.id, reason)
+            log.warning("feed %s: unparseable: %s", feed.id, reason)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"unparseable: {reason}")
 
         if not _is_feed(parsed):
-            log.warning("feed %s: the page is not a feed", feed.title or feed.id)
+            log.warning("feed %s: the page is not a feed", feed.id)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error="the page is not a feed")
 
