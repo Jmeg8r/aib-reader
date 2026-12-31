@@ -251,6 +251,7 @@ def test_processed_items_are_returned_by_default(two_items):
 
 
 def test_item_batch_undoes_everything_on_an_exception(store):
+    store.upsert_feeds([Feed(id="f1", url="https://e.com/rss", categories=["AI World"])])
     with pytest.raises(RuntimeError), store.item_batch():
         store.add_item(_item("i1", "f1", "Half done"))
         raise RuntimeError("stop")
