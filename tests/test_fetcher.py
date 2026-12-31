@@ -226,6 +226,9 @@ _SITEMAP = b'<?xml version="1.0"?><urlset><url><loc>https://example.com/</loc></
 _ATOM = b'xmlns:atom="http://www.w3.org/2005/Atom"'
 _LOGIN_NAMING_ATOM = b"<html " + _ATOM + b"><body>Log in</body></html>"
 _SITEMAP_NAMING_ATOM = b"<!-- <rss> --><urlset " + _ATOM + b"><url/></urlset>"
+_RDF_DATA = b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>'
+_OTHER_FEED = b'<x:feed xmlns:x="urn:catalog"/>'
+_STYLED = b'\n<?xml-stylesheet type="text/css" href="a.css" media="(width > 600px)"?>\n'
 _EMPTY_RDF = (
     b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
     b'xmlns="http://purl.org/rss/1.0/"><channel><title>Quiet</title></channel></rdf:RDF>'
@@ -235,7 +238,8 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
 
 
 @pytest.mark.parametrize("body", [
-    _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, b"", b"Service unavailable",
+    _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, _RDF_DATA, _OTHER_FEED,
+    b"", b"Service unavailable",
 ])
 async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
     body: bytes, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
@@ -250,7 +254,7 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
 
 
 @pytest.mark.parametrize("body", [
-    _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_RDF, b"\n<!-- a note -->" + _EMPTY_RSS,
+    _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_RDF, b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
     ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
     b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
 ])
@@ -286,8 +290,10 @@ async def test_a_slow_feed_has_the_longer_of_the_two_limits(
     assert result.ok, result.error
 
 
+@pytest.mark.parametrize(("limit", "read_timeout"), [(0.3, 0.2), (0.2, 0.3)])
 async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+    limit: float, read_timeout: float,
 ) -> None:
     monkeypatch.setattr("aib_reader.fetcher.log.parent.propagate", True)
     def handler(request: httpx.Request) -> httpx.Response:
@@ -295,9 +301,10 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
             return httpx.Response(200, stream=_Trickle())
         return httpx.Response(200, content=(FIXTURES / "clean.xml").read_bytes())
 
-    monkeypatch.setattr("aib_reader.fetcher.FEED_DEADLINE_SECONDS", 0.3, raising=False)
+    monkeypatch.setattr("aib_reader.fetcher.FEED_DEADLINE_SECONDS", limit)
     fetcher = HttpxFetcher(
-        user_agent="test/1.0", timeout=0.2, concurrency=4, transport=httpx.MockTransport(handler)
+        user_agent="test/1.0", timeout=read_timeout, concurrency=4,
+        transport=httpx.MockTransport(handler),
     )
     started = time.monotonic()
     results = {r.feed_id: r for r in await fetcher.fetch_many([
@@ -321,8 +328,10 @@ def test_a_feed_gets_a_minute_or_its_longer_read_timeout() -> None:
     assert (_limit(20.0), _limit(90.0)) == (60, 90)
 
 
-async def test_stories_are_kept_when_the_page_names_no_format() -> None:
-    body = b"<channel><item><title>A</title><link>https://example.com/a</link></item></channel>"
+@pytest.mark.parametrize("end", [b"</channel>", b""])  # without it, the XML is malformed
+async def test_stories_are_kept_when_the_page_names_no_format(end: bytes) -> None:
+    item = b"<item><title>A</title><link>https://example.com/a</link></item>"
+    body = b"<channel>" + item + end
     result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
         Feed(id="f", url="https://example.com/rss")
     )
