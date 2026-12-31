@@ -150,13 +150,25 @@ def _parse_entry_date(entry: feedparser.FeedParserDict, *, feed_title: str | Non
     return None
 
 
+def _text(source: feedparser.FeedParserDict, part: str) -> str | None:
+    """The field's text without surrounding space, or None if it holds none.
+
+    After an element called <links>, feedparser gives a link as a mapping. Its address is used
+    when it leads to the page itself, as it is for a link given as text.
+    """
+    value = source.get(part)
+    if isinstance(value, dict) and value.get("rel") == "alternate":
+        value = value.get("href")
+    return (value.strip() or None) if isinstance(value, str) else None
+
+
 def _entry_to_item(entry: feedparser.FeedParserDict, feed: Feed, fetched_at: datetime) -> Item:
     """Build a contract ``Item`` from a feedparser entry, computing its dedup id."""
-    url = (entry.get("link") or "").strip() or None
-    guid = (entry.get("id") or "").strip() or None
-    title = (entry.get("title") or "").strip() or None
-    summary = (entry.get("summary") or "").strip() or None
-    author = (entry.get("author") or "").strip() or None
+    url = _text(entry, "link")
+    guid = _text(entry, "id")
+    title = _text(entry, "title")
+    summary = _text(entry, "summary")
+    author = _text(entry, "author")
 
     canon = canonical_url(url) if url else ""
     chash = content_hash(title, summary)
@@ -202,9 +214,8 @@ FEED_DEADLINE_SECONDS = 60.0
 
 
 def _has_any(source: feedparser.FeedParserDict, *parts: str) -> bool:
-    """True if one of these fields holds text. A feed's own element can put something else there."""
-    values = (source.get(part) for part in parts)
-    return any(isinstance(value, str) and value.strip() for value in values)
+    """True if one of these fields holds text."""
+    return any(_text(source, part) for part in parts)
 
 
 def _has_own_link(feed: feedparser.FeedParserDict) -> bool:

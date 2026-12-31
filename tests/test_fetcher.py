@@ -504,14 +504,14 @@ async def test_stories_are_kept_when_the_page_names_no_format(
 @pytest.mark.parametrize("fetch_all", [True, False])
 @pytest.mark.parametrize(("link", "url"), [
     (b'<link rel="alternate" href="https://example.com/a"/>', "https://example.com/a"),
-    (b"<link>https://example.com/a</link>", "https://example.com/a"),
+    (b"<link>https://example.com/a</link>", None),  # feedparser drops this address
     (b'<link rel="self" href="https://example.com/a.xml"/>', None),
     (b'<link xmlns="urn:x" count="0"/>', None),
 ])
 async def test_an_odd_links_element_in_one_story_costs_no_story(
     link: bytes, url: str | None, fetch_all: bool
 ) -> None:
-    """After such an element, feedparser gives the story's link as a mapping."""
+    """After such an element, feedparser gives the story's link as a mapping, or loses it."""
     odd = b'<item><title>A</title><links xmlns="urn:x" count="0"/>' + link + b"</item>"
     body = b"<channel>" + odd + b"<item><title>B</title></item></channel>"
     fetcher = _fetcher(lambda r: httpx.Response(200, content=body))
