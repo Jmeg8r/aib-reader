@@ -5,7 +5,7 @@ track: T1
 intent: ./intent.md
 linear: ASTGL-229
 ---
-# Plan: let a query ask for items by when they were first fetched
+# Plan: let a query ask for items by the fetch that stored them
 
 ## Files that change
 - `aib_reader/store/sqlite.py`, `aib_reader/store/__init__.py`, `aib_reader/api.py`,
@@ -34,8 +34,10 @@ linear: ASTGL-229
   last. The median daily poll stores 807 visible items over all categories, above the default
   limit of 100. AI World never passed 47 in the 60 polls measured. The README says to raise
   `limit` or name a category.
-- **A new feed arrives all at once.** Its first fetch stores up to 14 days of stories, all
-  fetched now. Adding `since` caps their age.
+- **A new feed arrives in bulk.** Its first fetch stores the entries inside its horizon (14 days
+  unless `AIB_READER_FIRST_FETCH_HORIZON_DAYS` says otherwise), and a later fetch can store the
+  older ones the feed still lists. All of them count as fetched when they were stored. Adding
+  `since` caps their age.
 - **A gap between runs.** Two daily runs are not exactly 24 hours apart. A consumer should ask for
   a wider window together with `exclude_processed_by`. The README example does this.
 
@@ -53,3 +55,11 @@ suite and the live comparison.
   argument meaning one thing, and gives a way to cap the age of late stories.
 - Sorting by fetch date. All items of one feed's fetch share one fetch time, so the order within
   a feed would be arbitrary.
+
+## Deviations
+- Codex round 1: `parse_since` now names the argument for values that are well formed but out of
+  range, for `since` too. They raised an unnamed `OverflowError` before, or an unnamed
+  `ValueError` for a number of thousands of digits.
+- Codex round 1: both windows use one clock reading.
+- Codex round 1: the option is described by the fetch that stored the item. "First fetched" was
+  wrong for an entry that a new feed's first fetch had left out.

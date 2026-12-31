@@ -1,4 +1,4 @@
-"""Tests for ``since_fetched``: the time window that goes by when an item was first fetched."""
+"""Tests for ``since_fetched``: the time window that goes by the fetch that stored an item."""
 
 from __future__ import annotations
 

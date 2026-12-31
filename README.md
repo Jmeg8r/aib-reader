@@ -54,10 +54,10 @@ to apply. The filter runs before `limit`.
 
 `since` goes by publish date (by fetch date when an item has no publish date, or a later one),
 so it misses a story published before the window and fetched inside it. `since_fetched` goes by
-when the item was first fetched:
+the time of the fetch that stored the item:
 
 ```python
-# For a daily run: first fetched in the last two days and not yet processed by this consumer.
+# For a daily run: stored in the last two days and not yet processed by this consumer.
 # The window is wider than a day because two runs are rarely exactly 24 hours apart.
 fresh = fetch_recent_items(
     since_fetched="48h", category="AI World", exclude_processed_by="aib-pipeline"
@@ -67,6 +67,10 @@ fresh = fetch_recent_items(
 Given both, an item must pass both, so `since` caps how old a late story can be. Given
 neither, `since` is `"24h"`. Results are newest-published first either way, so late stories
 come last: raise `limit` or name a category if they could fall past it.
+
+The fetch that stored an item is not always the first to see it. A new feed's first fetch
+leaves out entries older than 14 days (`AIB_READER_FIRST_FETCH_HORIZON_DAYS` changes that), and
+a later fetch can store the ones the feed still lists.
 
 Both accept a suffix duration (`"24h"`, `"7d"`, `"2w"`) or an ISO-8601 timestamp.
 

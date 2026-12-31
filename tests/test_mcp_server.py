@@ -1,8 +1,7 @@
 """Tests for the MCP server wrapper.
 
-This is the ONE test module that imports the `mcp` SDK — mirroring how
-`mcp_server.py` is the only library module that does. Verifies the 7 tools are
-registered and each delegates 1:1 to `aib_reader.api`, returning JSON-safe shapes
+`mcp_server.py` is the only library module that imports the `mcp` SDK. Verifies the 7
+tools are registered and each delegates 1:1 to `aib_reader.api`, returning JSON-safe shapes
 (plain dict/list/int/bool — never pydantic or dataclass objects leaking over the
 wire)."""
 

@@ -27,14 +27,14 @@ touches:
   - docs/reviews/
   - docs/changes/2026-12-31-since-fetched/
 ---
-# Intent: let a query ask for items by when they were first fetched
+# Intent: let a query ask for items by the fetch that stored them
 
 Track: T1, one optional argument on an existing function and its MCP tool, as in
 `2026-12-30-skip-processed`. No schema change.
 
 ## Problem
 Finding 5 of `docs/reviews/2026-12-30-adversarial-review.md`. `since` goes by publish date. A
-story published 30 hours ago that is first fetched today is stored, and `since="24h"` never
+story published 30 hours ago that is fetched and stored today is there, and `since="24h"` never
 returns it.
 
 Measured read-only on the live store on 2026-12-31, over the 60 most recent daily polls, asking
@@ -49,7 +49,7 @@ older than 24 hours.
 James chose a new option over changing `since` ("Yes start with since_fetched").
 
 ## Proposed outcome
-- `fetch_recent_items(since_fetched="24h")` returns the items first fetched in the last 24 hours,
+- `fetch_recent_items(since_fetched="24h")` returns the items stored by a fetch in the last 24 hours,
   whatever their publish date. The MCP `recent_items` tool and `RecentItemsQuery` take it too.
 - Given both `since` and `since_fetched`, an item must pass both.
 - Given neither, the window is `since="24h"`, as today.
