@@ -1,7 +1,7 @@
 ---
 change: 2026-12-31-since-fetched
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-31, in conversation ("Accept the evals")
 risk: low
 note: written 2026-12-31 before any code or test on this branch; rows map to the Proof section of plan.md; E7 is pinned to c63fff2
 ---
