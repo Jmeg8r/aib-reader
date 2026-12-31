@@ -11,15 +11,16 @@ linear: ASTGL-234
 Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the exact behavior.
 
 - **A page that is not a feed (E1, E2).** `_is_feed` decides, from what feedparser found: a story
-  with a title, link, id or summary, or a feed format together with a title or link for the feed
+  with a title, link, id or summary, or a feed format together with a title, link or id for the feed
   itself. A page with no entries that feedparser calls malformed is refused before that, as it was.
 - **A feed that never finishes (E3).** The request is cancelled after `FEED_DEADLINE_SECONDS`, or
   after the configured read timeout when that is longer.
 
 ## Limits
 - An error message written as a feed, or as a story, counts as read. So does other XML that
-  feedparser gives both a feed format and a title or link.
-- A feed with no stories, no title and no link counts as failed. RSS and Atom both require a title.
+  feedparser gives both a feed format and a title, link or id.
+- A feed with no stories, title, link or id counts as failed. So does one whose only link is
+  followed by a `<links>` element of its own, because feedparser then keeps neither.
 - The cancellation waits its turn behind other work in the process. An answer that completes in
   the meantime is kept, because throwing away a good one helps nobody.
 - Feeds wait for each other when there are more than the concurrency setting allows, so a whole
@@ -41,3 +42,5 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
 - Codex round 6: a feed can use an element name that feedparser also uses, such as `links`, and
   a blank link can hide a good one. Both made a real feed fail. The rule now looks
   at every link to the feed or its site, and only when feedparser has a list of them.
+- Codex round 7: the same `<links>` element in another place still broke the check. Every order of
+  such elements is now tested. An id counts too, and an unexpected error is logged by feed id.
