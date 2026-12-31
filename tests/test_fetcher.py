@@ -254,7 +254,7 @@ _ODD_LINKS_ONLY = (
     b'<rss version="2.0"><channel><links xmlns="urn:x" count="0"/></channel></rss>'
 )
 _PLAIN_LINK_AND_ODD_LINKS = _ODD_LINKS_ONLY.replace(
-    b"</channel>", b"<link>https://example.com/</link></channel>"
+    b"<channel>", b"<channel><link>https://example.com/</link>"
 )
 _TWO_ALTERNATES = (
     b'<feed xmlns="http://www.w3.org/2005/Atom"><title/>'
