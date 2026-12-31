@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import ValidationError
 
 from aib_reader import RecentItemsQuery, _time, fetch_recent_items, mark_processed, mcp_server
 from aib_reader.models import Feed, Item
@@ -102,47 +103,61 @@ def test_invalid_since_is_refused_by_name(seeded, bad):
         fetch_recent_items(since=bad)
 
 
-# ``since`` accepts each of these, and reads all but the second as something else.
-MALFORMED = [
-    "20260601120000",  # read as 20:00: the first hour digit is taken for the separator
+# ``since`` accepts most of these, and reads some of them as another time.
+REFUSED = [
+    "20260601120000",
+    "2026101 120000",
+    "20260601T120000",
     "2026-06-01x12:00",
-    "2026-06-01+05:00",  # a date with an offset, read as 05:00
-    "20260601-0500",
-    pytest.param(3600, id="int"),  # read as the year 3600
+    "2026-06-01+05:00",
+    "2026-06-01T+05:00",
+    "2026-06-01T12",
+    "2026-06-01T130",
+    "2026-06-01T12:00+05:3",
+    "2026-06-01T12:00+05",
+    "2026-06-01T24:00",
+    "2026-06-01T12:00Z\n",
+    "2026-02-30",
+    "2026-06",
+    "2026",
+    "2026-W23",
+    "2026-152",
+    pytest.param(3600, id="int"),
+    pytest.param(b"3600", id="bytes"),
 ]
 
 
-@pytest.mark.parametrize("bad", MALFORMED)
-def test_since_fetched_refuses_a_malformed_timestamp(seeded, bad):
+@pytest.mark.parametrize("bad", REFUSED)
+def test_since_fetched_refuses_any_other_form(seeded, bad):
     with pytest.raises(ValueError, match="`since_fetched`"):
         fetch_recent_items(since_fetched=bad)
 
 
-@pytest.mark.parametrize("bad", ["20260601120000", "2026-06-01+05:00"])
+@pytest.mark.parametrize("bad", ["2026101 120000", "2026-06-01T12:00+05:3"])
 def test_mcp_tool_refuses_a_malformed_since_fetched(seeded, bad):
     with pytest.raises(ToolError, match="`since_fetched`"):
         asyncio.run(mcp_server.mcp.call_tool("recent_items", {"since_fetched": bad}))
 
 
-@pytest.mark.parametrize("good", [
-    "2026-06-01T12:00:00Z", "2026-06-01 12:00:00+00:00", "2026-06-01t14:00+02:00",
-    "20260601T120000", "2026-06-01T12",
+@pytest.mark.parametrize("bad", [3600, b"3600", bytearray(b"3600")])
+def test_query_model_refuses_a_since_fetched_that_is_not_text(bad):
+    with pytest.raises(ValidationError, match="since_fetched"):
+        RecentItemsQuery(since_fetched=bad)
+
+
+@pytest.mark.parametrize("good, moment", [
+    ("2026-06-01", datetime(2026, 6, 1, tzinfo=timezone.utc)),
+    ("2026-06-01T12:30", datetime(2026, 6, 1, 12, 30, tzinfo=timezone.utc)),
+    ("2026-06-01T12:30:15Z", datetime(2026, 6, 1, 12, 30, 15, tzinfo=timezone.utc)),
+    ("2026-06-01 12:30:15+00:00", datetime(2026, 6, 1, 12, 30, 15, tzinfo=timezone.utc)),
+    ("2026-06-01T12:30:15.5-04:00", datetime(2026, 6, 1, 16, 30, 15, 500000, timezone.utc)),
+    ("2026-06-01T12:30:15.1234569Z", datetime(2026, 6, 1, 12, 30, 15, 123456, timezone.utc)),
 ])
-def test_since_fetched_reads_a_date_and_time(seeded, good):
-    noon = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
-    _add(seeded, "at-noon", published=noon, fetched=noon)
-    _add(seeded, "before", published=noon, fetched=noon - timedelta(microseconds=1))
+def test_since_fetched_reads_a_date_with_or_without_a_time(seeded, good, moment):
+    _add(seeded, "at", published=moment, fetched=moment)
+    _add(seeded, "before", published=moment, fetched=moment - timedelta(microseconds=1))
     ids = _ids(fetch_recent_items(since_fetched=good))
-    assert "at-noon" in ids and "before" not in ids
-
-
-@pytest.mark.parametrize("good", ["2026-06-01", "20260601", "2026-06", "2026-W23", "2026-152"])
-def test_since_fetched_reads_a_date_alone_as_its_first_moment(seeded, good):
-    midnight = datetime(2026, 6, 1, tzinfo=timezone.utc)
-    _add(seeded, "at-midnight", published=midnight, fetched=midnight)
-    _add(seeded, "before", published=midnight, fetched=midnight - timedelta(microseconds=1))
-    ids = _ids(fetch_recent_items(since_fetched=good))
-    assert "at-midnight" in ids and "before" not in ids
+    assert "at" in ids and "before" not in ids
 
 
 def test_both_windows_are_measured_from_one_moment(seeded, monkeypatch):
