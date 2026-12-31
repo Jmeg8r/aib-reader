@@ -103,14 +103,15 @@ def _already_stored(store: SqliteStore, item: Item) -> bool:
             log.debug("dedup: %r is stored already, by its link", item.title)
         return True
     if store.item_exists(item.id):
-        log.debug("dedup: %r (%s) is stored already", item.title, item.id)
+        log.debug("dedup: skipped %r, its id %s is taken", item.title, item.id)
         return True
     return False
 
 
 def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
     """Insert items, applying exact (``_already_stored``) and title (``_is_repeat``) dedup.
-    Returns the count of genuinely new survivor rows.
+    Returns the count of genuinely new survivor rows. ``poll_feeds`` runs it in a
+    ``store.item_batch``, so that no other poll stores anything between a check and the insert that relies on it.
 
     Titles are compared with a pool of survivors, and the first match wins. The pool starts
     with stored ones, as ``recent_items_for_feed_categories`` picks them: from feeds sharing
@@ -124,10 +125,7 @@ def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
         if _already_stored(store, item):
             continue
         survivor = next((c for c in candidates if _is_repeat(item, c)), None)
-        with store.write_lock():
-            if _already_stored(store, item):  # another poll stored it since the check above
-                continue
-            store.add_item(item)
+        store.add_item(item)
         if survivor is not None:
             store.assign_survivor(item.id, survivor.id)
             log.info(
@@ -184,7 +182,8 @@ def poll_feeds(categories: list[str] | None = None) -> PollSummary:
         if not result.not_modified:
             is_first = feed.last_fetched_at is None
             items = _flood_cap(result.items, is_first_fetch=is_first, horizon_days=cfg.first_fetch_horizon_days)
-            new_items += _store_with_dedup(store, feed, items)
+            with store.item_batch():
+                new_items += _store_with_dedup(store, feed, items)
         store.record_fetch_success(
             feed.id,
             status=result.status,

@@ -248,3 +248,12 @@ def test_exclude_processed_refuses_an_empty_name(two_items):
 def test_processed_items_are_returned_by_default(two_items):
     two_items.mark_processed(["newer"], consumer="aib-pipeline")
     assert _ids(two_items.recent_items(since=SINCE, limit=50)) == ["newer", "older"]
+
+
+def test_item_batch_undoes_everything_on_an_exception(store):
+    with pytest.raises(RuntimeError), store.item_batch():
+        store.add_item(_item("i1", "f1", "Half done"))
+        raise RuntimeError("stop")
+    assert not store.item_exists("i1")
+    store.add_item(_item("i2", "f1", "After"))  # commits by itself again
+    assert not store.connect().in_transaction

@@ -156,26 +156,28 @@ def test_shared_entry_is_not_stored_again_when_a_second_feed_has_it_alone(feeds:
     assert _guids(feeds.poll([V1, V2], [V1])) == ["tag:v1", "tag:v2"]
 
 
-def _start_poll_after_pool_is_read(feeds: Feeds, monkeypatch: pytest.MonkeyPatch, log: list[Entry]) -> threading.Thread:
-    """Arrange a second poll, of ``log``, on its own connection. It starts once the next
-    poll has read the titles it compares with, and gets a moment to finish before that poll
-    goes on. When the store makes it wait instead, it runs afterwards."""
-    real = sqlite_mod.SqliteStore.recent_items_for_feed_categories
+def _second_poll_after(
+    read: str, feeds: Feeds, monkeypatch: pytest.MonkeyPatch, log: list[Entry]
+) -> threading.Thread:
+    """Arrange a second poll, of ``log``, on its own connection. It starts once the next poll
+    has called the store method ``read``, and gets a moment to finish before that poll goes
+    on with what it read. When the store makes it wait instead, it runs afterwards."""
+    real = getattr(sqlite_mod.SqliteStore, read)
     second = threading.Thread(target=feeds.poll, args=(log,))
 
-    def read_pool(self: sqlite_mod.SqliteStore, *args: Any, **kw: Any) -> list[Item]:
-        pool = real(self, *args, **kw)
+    def read_then_poll(self: sqlite_mod.SqliteStore, *args: Any, **kw: Any) -> Any:
+        result = real(self, *args, **kw)
         if second.ident is None:
             second.start()
             second.join(timeout=0.3)
-        return pool
+        return result
 
-    monkeypatch.setattr(sqlite_mod.SqliteStore, "recent_items_for_feed_categories", read_pool)
+    monkeypatch.setattr(sqlite_mod.SqliteStore, read, read_then_poll)
     return second
 
 
 def test_two_polls_at_once_store_an_entry_once(feeds: Feeds, monkeypatch: pytest.MonkeyPatch):
-    second = _start_poll_after_pool_is_read(feeds, monkeypatch, [V1, V2])
+    second = _second_poll_after("entries_with_link", feeds, monkeypatch, [V1, V2])
     feeds.poll([V1])
     second.join()
     assert _guids(fetch_recent_items(since="7d")) == ["tag:v1", "tag:v2"]
@@ -183,7 +185,7 @@ def test_two_polls_at_once_store_an_entry_once(feeds: Feeds, monkeypatch: pytest
 
 def test_two_polls_at_once_still_hide_a_repeated_title(feeds: Feeds, monkeypatch: pytest.MonkeyPatch):
     a, b = ("a", PAGE, "Service update"), ("b", PAGE, "Service update")
-    second = _start_poll_after_pool_is_read(feeds, monkeypatch, [a])
+    second = _second_poll_after("recent_items_for_feed_categories", feeds, monkeypatch, [a])
     feeds.poll([a, b])
     second.join()
     assert _guids(fetch_recent_items(since="7d")) == ["a"]

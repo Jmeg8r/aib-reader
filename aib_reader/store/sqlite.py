@@ -123,6 +123,7 @@ class SqliteStore:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self._conn: sqlite3.Connection | None = None
+        self._in_batch = False
 
     def connect(self) -> sqlite3.Connection:
         """Open (once) the SQLite connection, creating the parent dir."""
@@ -331,6 +332,26 @@ class SqliteStore:
 
     # --- items ---------------------------------------------------------------
 
+    @contextmanager
+    def item_batch(self) -> Iterator[None]:
+        """Run the block as one write transaction. No other connection can write until it
+        ends or see its changes before then, and an exception undoes them all. Inside it,
+        ``add_item`` and ``assign_survivor`` leave the commit to the batch."""
+        conn = self.connect()
+        conn.execute("BEGIN IMMEDIATE")
+        self._in_batch = True
+        try:
+            yield
+            conn.commit()
+        finally:
+            self._in_batch = False
+            if conn.in_transaction:
+                conn.rollback()
+
+    def _commit_unless_in_batch(self) -> None:
+        if not self._in_batch:
+            self.connect().commit()
+
     def add_item(self, item: Item) -> str:
         """Insert an item (post-dedup). Returns the stable surrogate id.
 
@@ -364,20 +385,8 @@ class SqliteStore:
                 canonical_item_id,
             ),
         )
-        conn.commit()
+        self._commit_unless_in_batch()
         return item.id
-
-    @contextmanager
-    def write_lock(self) -> Iterator[None]:
-        """Keep other connections from writing between a check and the insert that relies on
-        it. ``add_item`` commits, which releases the lock; leaving the block releases it too."""
-        conn = self.connect()
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            yield
-        finally:
-            if conn.in_transaction:
-                conn.rollback()
 
     def item_exists(self, item_id: str) -> bool:
         conn = self.connect()
@@ -394,7 +403,7 @@ class SqliteStore:
             return
         conn = self.connect()
         conn.execute("UPDATE items SET canonical_item_id = ? WHERE id = ?", (survivor_id, dup_id))
-        conn.commit()
+        self._commit_unless_in_batch()
         log.debug("dedup: item %s -> survivor %s", dup_id, survivor_id)
 
     def recent_items_for_feed_categories(
