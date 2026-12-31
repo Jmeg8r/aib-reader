@@ -50,7 +50,8 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
   as it did before this change. The stories are now kept, though that one can lose its link inside
   feedparser. James allowed a ninth round for this on 2026-12-31.
 - Codex round 9 found the same loss inside a story: a blank link after a good one emptied
-  feedparser's link, so a feed of such stories was refused. One lookup, `_link`, now serves the
-  feed check and the story: feedparser's link, or the last address in its list that leads to the
-  page. A test runs six kinds of link in every order of up to three. James allowed a tenth
-  round on 2026-12-31.
+  feedparser's link, so a feed of such stories was refused. The first fix also gave the story back
+  its address, and round 10 showed that was wrong twice: a comments feed could become the address
+  of two stories, and a stored story got a new id and was sent again. Now `_has_page_link` only
+  answers whether a story has a page link, for the feed check. The story is read as on `main`,
+  so it can still lose its address. James allowed rounds 10 and 11 on 2026-12-31.

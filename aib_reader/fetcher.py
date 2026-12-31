@@ -162,23 +162,9 @@ def _text(source: feedparser.FeedParserDict, part: str) -> str | None:
     return (value.strip() or None) if isinstance(value, str) else None
 
 
-def _link(source: feedparser.FeedParserDict) -> str | None:
-    """The address of the page itself: feedparser's link, or the last one in its list.
-
-    WHY the list too: a blank link after a good one empties feedparser's link, and the good
-    address stays in the list. An element called <links> takes the list's place.
-    """
-    found = _text(source, "link")
-    links = source.get("links")
-    if found or not isinstance(links, list):
-        return found
-    pages = [_text(link, "href") for link in links if link.get("rel") == "alternate"]
-    return next((page for page in reversed(pages) if page), None)
-
-
 def _entry_to_item(entry: feedparser.FeedParserDict, feed: Feed, fetched_at: datetime) -> Item:
     """Build a contract ``Item`` from a feedparser entry, computing its dedup id."""
-    url = _link(entry)
+    url = _text(entry, "link")
     guid = _text(entry, "id")
     title = _text(entry, "title")
     summary = _text(entry, "summary")
@@ -232,6 +218,17 @@ def _has_any(source: feedparser.FeedParserDict, *parts: str) -> bool:
     return any(_text(source, part) for part in parts)
 
 
+def _has_page_link(entry: feedparser.FeedParserDict) -> bool:
+    """True if the story links to a page, even when a later blank link has emptied its link.
+
+    WHY only a yes or no: the story itself is read as before, so no story's address or id changes.
+    """
+    links = entry.get("links")
+    return _has_any(entry, "link") or (isinstance(links, list) and any(
+        link.get("rel") == "alternate" and _has_any(link, "href") for link in links
+    ))
+
+
 def _has_own_link(feed: feedparser.FeedParserDict) -> bool:
     """True if the feed links to itself or its site, even when a later link is blank.
 
@@ -250,7 +247,9 @@ def _is_feed(parsed: feedparser.FeedParserDict) -> bool:
     mentions the Atom namespace, and for other XML whose elements are called rss or feed. A
     title, link or id for the feed itself is what such pages usually lack.
     """
-    if any(_has_any(e, "title", "id", "summary") or _link(e) for e in parsed.entries):
+    if any(
+        _has_any(e, "title", "id", "summary") or _has_page_link(e) for e in parsed.entries
+    ):
         return True
     return bool(parsed.get("version")) and (
         _has_any(parsed.feed, "title", "link", "id") or _has_own_link(parsed.feed)

@@ -521,11 +521,12 @@ async def test_an_odd_links_element_in_one_story_costs_no_story(
     assert [(item.title, item.url) for item in result.items] == [("A", url), ("B", None)]
 
 
-# What a story can hold where its link goes: an address as text, a blank link, an address in
-# an attribute, a link to the feed file, an element called links, and an attached file.
+# What a story can hold where its link goes, and the address feedparser reads from each:
+# an address as text, a blank link, an address in an attribute, a link to the feed file, an
+# element called links, and an attached file. The last three leave the story's link alone.
 _STORY_LINKS = {
     b"<link>https://example.org/a</link>": "https://example.org/a",
-    b"<link/>": None,
+    b"<link/>": "",
     b'<link rel="alternate" href="https://example.org/h"/>': "https://example.org/h",
     b'<link rel="self" href="https://example.org/s.xml"/>': None,
     b'<links xmlns="urn:x" count="0"/>': None,
@@ -534,8 +535,9 @@ _STORY_LINKS = {
 }
 
 
-async def test_a_story_keeps_its_last_page_address_in_every_order() -> None:
-    """A blank link after a good one empties feedparser's link, and keeps the address in its list."""
+async def test_a_story_with_a_page_link_is_a_story_in_every_order() -> None:
+    """A blank link after a good one empties feedparser's link. The page is still a feed, and
+    the story is read as it was before: with the address feedparser gives it, or none."""
     wrong: list[tuple[bytes, object]] = []
     checked = 0
     for count in (1, 2, 3):
@@ -546,9 +548,41 @@ async def test_a_story_keeps_its_last_page_address_in_every_order() -> None:
             checked += 1
             if any(part.startswith(b"<links") for part in parts):
                 continue  # feedparser loses links after this element; the test above covers it
-            pages = [_STORY_LINKS[part] for part in parts if _STORY_LINKS[part]]
+            given = [_STORY_LINKS[part] for part in parts if _STORY_LINKS[part] is not None]
             found = (result.ok, [item.url for item in result.items] if result.ok else None)
-            if found != ((True, [pages[-1]]) if pages else (False, None)):
+            if found != ((True, [given[-1] or None]) if any(given) else (False, None)):
                 wrong.append((body, found))
     assert checked == 156
     assert wrong == []
+
+
+_COMMENTS = b'<a:link rel="alternate" type="application/rss+xml" href="https://n.example/c.xml"/>'
+
+
+@pytest.mark.parametrize(("links", "urls"), [
+    (b"<link>https://n.example/%s</link>" + _COMMENTS + b"<link/>", [None, None]),
+    (b"<link>https://n.example/%s</link>" + _COMMENTS, ["https://n.example/A", "https://n.example/B"]),
+])
+async def test_a_shared_comments_feed_never_becomes_the_address(
+    links: bytes, urls: list[str | None]
+) -> None:
+    """Two stories that both name one comments feed stay two stories."""
+    body = b'<rss version="2.0" xmlns:a="http://www.w3.org/2005/Atom"><channel><title>S</title>'
+    for name in (b"A", b"B"):
+        body += b"<item><title>" + name + b"</title>" + links.replace(b"%s", name) + b"</item>"
+    fetcher = _fetcher(lambda r: httpx.Response(200, content=body + b"</channel></rss>"))
+    result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+    assert [item.url for item in result.items] == urls
+    assert len({item.id for item in result.items}) == 2
+
+
+async def test_a_story_whose_link_was_hidden_keeps_the_id_it_had() -> None:
+    """The id comes from the guid, as it did before this check, so the story is not sent twice."""
+    story = b'<item><title>A</title><guid isPermaLink="false">g1</guid>%s</item>'
+    ids = []
+    for link in (b"<link>https://n.example/a</link><link/>", b""):
+        body = b'<rss version="2.0"><channel><title>S</title>' + story.replace(b"%s", link)
+        fetcher = _fetcher(lambda r, body=body: httpx.Response(200, content=body + b"</channel></rss>"))
+        result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+        ids.append([(item.id, item.url) for item in result.items])
+    assert ids[0] == ids[1] == [("711430f6164e9380", None)]
