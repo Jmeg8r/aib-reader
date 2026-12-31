@@ -18,6 +18,8 @@ linear: ASTGL-228
 ## Risks
 - **The date index does not serve the new expression.** It did not serve the old one either,
   which also wrapped the column.
+- **Duplicate grouping is stored.** The new rule can change which story a newly fetched
+  duplicate is filed under. Rows already stored are not regrouped.
 
 ## Agent pattern
 none

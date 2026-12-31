@@ -14,7 +14,7 @@ chatprd_review:
 chatprd_review_status:
 chatprd_review_attempts: 0
 risk: low
-risk_reason: "if the rule is wrong stories sort in the wrong order or miss a window; no stored row changes"
+risk_reason: "if the rule is wrong stories sort in the wrong order or miss a window; existing rows are untouched, but the rule can change which story a newly fetched duplicate is stored under"
 touches:
   - aib_reader/store/sqlite.py
   - tests/test_store.py
@@ -36,7 +36,9 @@ A story counts from its publish date or its fetch date, whichever is earlier. It
 public when it was fetched, so a later publish date cannot be right.
 
 ## Affected users and systems
-- Every caller of the recent and search queries, and the search for duplicates.
+- Every caller of the recent and search queries.
+- The search for duplicates. A story dated ahead leaves its pool with its fetch date, so a
+  later copy can be stored as a story of its own.
 
 ## Constraints
 - The stored dates, and the ones callers see on an item, do not change.

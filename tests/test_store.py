@@ -293,6 +293,14 @@ def test_duplicate_candidates_drop_a_future_dated_story_fetched_before_the_windo
     assert _ids(items) == ["current"]
 
 
+def test_a_story_fetched_exactly_at_the_cutoff_is_inside_the_window(future_dated):
+    both = ["current", "ahead"]
+    assert _ids(future_dated.recent_items(since=SINCE, limit=50)) == both
+    assert _ids(future_dated.recent_items(since=SINCE, limit=50, category="AI World")) == both
+    pool = future_dated.recent_items_for_feed_categories(["AI World"], since=SINCE)
+    assert _ids(pool) == both
+
+
 def test_a_future_dated_story_ranks_by_its_fetch_date_everywhere(future_dated):
     # Fetched a day ago, so it belongs after today's story and before one from two days ago.
     future_dated.add_item(_item("old", "f1", "Old story", published=NOW - timedelta(days=2)))
