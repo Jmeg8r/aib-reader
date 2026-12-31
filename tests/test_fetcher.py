@@ -228,6 +228,10 @@ _LOGIN_NAMING_ATOM = b"<html " + _ATOM + b"><body>Log in</body></html>"
 _SITEMAP_NAMING_ATOM = b"<!-- <rss> --><urlset " + _ATOM + b"><url/></urlset>"
 _RDF_DATA = b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>'
 _RDF_CHANNEL = _RDF_DATA.replace(b"/>", b'><tv:channel xmlns:tv="urn:tv"/></rdf:RDF>')
+_RDF_CHANNEL_NAMING_ATOM = _RDF_CHANNEL.replace(b"<rdf:RDF ", b"<rdf:RDF " + _ATOM + b" ")
+_INVENTORY = b'<rss xmlns="urn:inventory"><channel>status</channel></rss>'
+_NESTED = b"<rss><error><channel>support</channel></error></rss>"
+_BLANK_LINK = b'<error><entry><link href=" "/></entry></error>'
 _OTHER_FEED = b'<x:feed xmlns:x="urn:catalog"/>'
 _CATALOG = b'<feed xmlns="urn:catalog"><error>Login required</error></feed>'
 _BARE_FEED = b"<feed><error>Login required</error></feed>"
@@ -247,6 +251,7 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
     _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, _RDF_DATA, _RDF_CHANNEL,
     _OTHER_FEED,
     _CATALOG, _BARE_FEED, _RSS_ERROR, _BLANK_ENTRY,
+    _RDF_CHANNEL_NAMING_ATOM, _INVENTORY, _NESTED, _BLANK_LINK,
     b"", b"Service unavailable",
 ])
 async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
@@ -255,16 +260,19 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
     monkeypatch.setattr("aib_reader.fetcher.log.parent.propagate", True)
     headers = {"ETag": "x", "Last-Modified": "Wed, 03 Jun 2026 08:00:00 GMT"}
     fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers=headers))
-    result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+    result = await fetcher.fetch_feed(Feed(id="feed-7", url="https://example.com/rss?key=SECRET"))
     assert (result.ok, result.items, result.etag, result.modified) == (False, [], None, None)
     assert result.error
-    assert "https://example.com/rss" in caplog.text
+    assert "feed feed-7: " in caplog.text
+    assert "SECRET" not in caplog.text
 
 
 @pytest.mark.parametrize("body", [
     _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_ATOM_03, _EMPTY_RDF, b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
     ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
     b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
+    b'\xef\xbb\xbf<?xml version="1.0" encoding="ISO-8859-1"?>' + _EMPTY_RSS,
+    b'<rss version="2.0"><channel><link>https://example.com/</link></channel></rss>',
 ])
 async def test_a_real_feed_with_no_entries_is_still_read(body: bytes) -> None:
     fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers={"ETag": "x"}))
@@ -275,8 +283,12 @@ async def test_a_real_feed_with_no_entries_is_still_read(body: bytes) -> None:
 class _Trickle(httpx.AsyncByteStream):
     """A body that keeps arriving, so no single read times out."""
 
-    def __init__(self, pieces: int = 200) -> None:
+    def __init__(self, pieces: int = 200, events: list[str] | None = None) -> None:
         self.pieces = pieces
+        self.events = events if events is not None else []
+
+    async def aclose(self) -> None:
+        self.events.append("slow closed")
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         for _ in range(self.pieces):
@@ -304,9 +316,12 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
     limit: float, read_timeout: float,
 ) -> None:
     monkeypatch.setattr("aib_reader.fetcher.log.parent.propagate", True)
+    events: list[str] = []
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "slow.example.com":
-            return httpx.Response(200, stream=_Trickle())
+            return httpx.Response(200, stream=_Trickle(events=events))
+        events.append("good asked")
         return httpx.Response(200, content=(FIXTURES / "clean.xml").read_bytes())
 
     monkeypatch.setattr("aib_reader.fetcher.FEED_DEADLINE_SECONDS", limit)
@@ -321,16 +336,29 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
         transport=httpx.MockTransport(handler),
     )
     started = time.monotonic()
-    results = {r.feed_id: r for r in await fetcher.fetch_many([
+    batch = fetcher.fetch_many([
         Feed(id="slow", url="https://slow.example.com/rss"),
         Feed(id="good", url="https://good.example.com/rss"),
-    ])}
+    ])
+    results = {r.feed_id: r for r in await asyncio.wait_for(batch, 5)}
     assert time.monotonic() - started < 3
     assert results["slow"].ok is False
     assert "within 0.3 seconds" in results["slow"].error
-    assert "https://slow.example.com/rss" in caplog.text
+    assert "feed slow: " in caplog.text
+    assert events == ["slow closed", "good asked"]
     assert (results["good"].ok, len(results["good"].items)) == (True, 2)
     assert delays == [0.3, 0.3]
+
+
+async def test_stopping_the_whole_refresh_is_passed_on() -> None:
+    events: list[str] = []
+    fetcher = _fetcher(lambda r: httpx.Response(200, stream=_Trickle(events=events)))
+    task = asyncio.create_task(fetcher.fetch_many([Feed(id="f", url="https://example.com/rss")]))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert events == ["slow closed"]
 
 
 def test_a_feed_gets_a_minute_or_its_longer_read_timeout() -> None:
@@ -344,14 +372,18 @@ def test_a_feed_gets_a_minute_or_its_longer_read_timeout() -> None:
 
 
 @pytest.mark.parametrize("end", [b"</channel>", b""])  # without it, the XML is malformed
-@pytest.mark.parametrize("story", [
-    b"<title>A</title><link>https://example.com/a</link>", b'<guid isPermaLink="false">a-1</guid>',
-    b"<description>A</description>",
+@pytest.mark.parametrize(("story", "field", "value"), [
+    (b"<title>A</title>", "title", "A"),
+    (b"<link>https://example.com/a</link>", "url", "https://example.com/a"),
+    (b'<guid isPermaLink="false">a-1</guid>', "guid", "a-1"),
+    (b"<description>B</description>", "summary", "B"),
 ])
-async def test_stories_are_kept_when_the_page_names_no_format(end: bytes, story: bytes) -> None:
+async def test_stories_are_kept_when_the_page_names_no_format(
+    end: bytes, story: bytes, field: str, value: str
+) -> None:
     item = b"<item>" + story + b"</item>"
     body = b"<channel>" + item + end
     result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
         Feed(id="f", url="https://example.com/rss")
     )
-    assert (result.ok, len(result.items)) == (True, 1)
+    assert (result.ok, [getattr(i, field) for i in result.items]) == (True, [value])
