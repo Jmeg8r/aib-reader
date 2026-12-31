@@ -12,6 +12,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from io import BytesIO
 from typing import Protocol
 from urllib.parse import unquote, urlencode, urlsplit
 
@@ -149,13 +150,37 @@ def _parse_entry_date(entry: feedparser.FeedParserDict, *, feed_title: str | Non
     return None
 
 
+# The types of link feedparser itself takes for a page, with the short names it also accepts.
+_PAGE_TYPES = frozenset({"text/html", "application/xhtml+xml", "html", "xhtml"})
+
+
+def _leads_to_a_page(link: dict) -> bool:
+    """True if the link is to the page itself, not to a feed, a file or the feed's own address.
+
+    feedparser has already put the type in lower case, and given a link without one text/html.
+    """
+    return link.get("rel") == "alternate" and link.get("type") in _PAGE_TYPES
+
+
+def _text(source: feedparser.FeedParserDict, part: str) -> str | None:
+    """The field's text without surrounding space, or None if it holds none.
+
+    After an element called <links>, feedparser gives a link as a mapping. Its address is used
+    when it leads to the page itself, as it is for a link given as text.
+    """
+    value = source.get(part)
+    if isinstance(value, dict):
+        value = value.get("href") if _leads_to_a_page(value) else None
+    return (value.strip() or None) if isinstance(value, str) else None
+
+
 def _entry_to_item(entry: feedparser.FeedParserDict, feed: Feed, fetched_at: datetime) -> Item:
     """Build a contract ``Item`` from a feedparser entry, computing its dedup id."""
-    url = (entry.get("link") or "").strip() or None
-    guid = (entry.get("id") or "").strip() or None
-    title = (entry.get("title") or "").strip() or None
-    summary = (entry.get("summary") or "").strip() or None
-    author = (entry.get("author") or "").strip() or None
+    url = _text(entry, "link")
+    guid = _text(entry, "id")
+    title = _text(entry, "title")
+    summary = _text(entry, "summary")
+    author = _text(entry, "author")
 
     canon = canonical_url(url) if url else ""
     chash = content_hash(title, summary)
@@ -194,6 +219,55 @@ def _separate_shared_links(items: list[Item]) -> None:
             it.id = shared_link_item_id(it.canonical_url, it.guid)
 
 
+# After this long, or the configured timeout if that is longer, one feed's request is cancelled.
+# The configured timeout alone is for each read, so a feed that keeps sending a little never
+# reaches it. An answer that completes before the cancellation arrives is kept.
+FEED_DEADLINE_SECONDS = 60.0
+
+
+def _has_any(source: feedparser.FeedParserDict, *parts: str) -> bool:
+    """True if one of these fields holds text."""
+    return any(_text(source, part) for part in parts)
+
+
+def _has_page_link(entry: feedparser.FeedParserDict) -> bool:
+    """True if the story links to a page, even when a later blank link has emptied its link.
+
+    WHY only a yes or no: the story itself is read as before, so no story's address or id changes.
+    """
+    links = entry.get("links")
+    return _has_any(entry, "link") or (isinstance(links, list) and any(
+        _leads_to_a_page(link) and _has_any(link, "href") for link in links
+    ))
+
+
+def _has_own_link(feed: feedparser.FeedParserDict) -> bool:
+    """True if the feed links to itself or its site, even when a later link is blank.
+
+    A feed's own <links> element takes the place of feedparser's list, and its links can be lost.
+    """
+    links = feed.get("links")
+    return isinstance(links, list) and any(
+        link.get("rel") in ("self", "alternate") and _has_any(link, "href") for link in links
+    )
+
+
+def _is_feed(parsed: feedparser.FeedParserDict) -> bool:
+    """True if the page holds a story, or describes itself the way a feed does.
+
+    WHY not the format feedparser names, alone: it names one for a login page that only
+    mentions the Atom namespace, and for other XML whose elements are called rss or feed. A
+    title, link or id for the feed itself is what such pages usually lack.
+    """
+    if any(
+        _has_any(e, "title", "id", "summary") or _has_page_link(e) for e in parsed.entries
+    ):
+        return True
+    return bool(parsed.get("version")) and (
+        _has_any(parsed.feed, "title", "link", "id") or _has_own_link(parsed.feed)
+    )
+
+
 class HttpxFetcher:
     """Bounded-async httpx fetcher with conditional GET and per-feed isolation."""
 
@@ -208,6 +282,7 @@ class HttpxFetcher:
         self.user_agent = user_agent
         self.timeout = timeout
         self.concurrency = concurrency
+        self.deadline = max(FEED_DEADLINE_SECONDS, timeout)
         # WHY: tests inject an httpx.MockTransport so unit tests never hit the network.
         self.transport = transport
 
@@ -241,7 +316,12 @@ class HttpxFetcher:
             log.info("normalized feed url %s -> %s", feed.url, request_url)
 
         try:
-            resp = await client.get(request_url, headers=headers)
+            async with asyncio.timeout(self.deadline):
+                resp = await client.get(request_url, headers=headers)
+        except TimeoutError:
+            error = f"no complete answer within {self.deadline:g} seconds"
+            log.warning("feed %s: %s", feed.id, error)
+            return FetchResult(feed_id=feed.id, ok=False, error=error)
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             # WHY the two extra types: a malformed feed URL raises httpx.InvalidURL
             # or ValueError before any request is sent, and neither is an
@@ -270,7 +350,8 @@ class HttpxFetcher:
 
         fetched_at = now_utc()
         try:
-            parsed = feedparser.parse(resp.content)
+            # As a stream: feedparser takes plain bytes for a file name first, and would open it.
+            parsed = feedparser.parse(BytesIO(resp.content))
         except Exception as exc:  # feedparser is tolerant but guard anyway
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"parse error: {type(exc).__name__}: {exc}")
@@ -279,8 +360,14 @@ class HttpxFetcher:
         # only treat it as failure when nothing was salvageable.
         if parsed.bozo and not parsed.entries:
             reason = getattr(parsed, "bozo_exception", "malformed feed")
+            log.warning("feed %s: unparseable: %s", feed.id, reason)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"unparseable: {reason}")
+
+        if not _is_feed(parsed):
+            log.warning("feed %s: the page is not a feed", feed.id)
+            return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
+                               error="the page is not a feed")
 
         items = [_entry_to_item(e, feed, fetched_at) for e in parsed.entries]
         _separate_shared_links(items)
@@ -307,7 +394,7 @@ class HttpxFetcher:
                         # WHY a catch-all here: one feed must never abort the
                         # batch. Logged with its traceback, then reported as a
                         # failed feed so it shows up in `doctor`.
-                        log.exception("unexpected error fetching feed %s", feed.url)
+                        log.exception("unexpected error fetching feed %s", feed.id)
                         return FetchResult(
                             feed_id=feed.id, ok=False, error=f"{type(exc).__name__}: {exc}"
                         )
