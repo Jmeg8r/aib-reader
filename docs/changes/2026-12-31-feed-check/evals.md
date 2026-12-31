@@ -1,7 +1,7 @@
 ---
 change: 2026-12-31-feed-check
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-31, in conversation ("Accept both")
 risk: low
 note: written 2026-12-31 before any test or code commit; E4 and E6 are pinned to fc9ac38, the plan acceptance
 ---
