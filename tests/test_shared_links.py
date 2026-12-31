@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from pathlib import Path
@@ -88,22 +88,22 @@ def _guids(items: list[Item]) -> list[str]:
     return sorted(it.guid or "" for it in items)
 
 
-def test_entries_sharing_a_link_are_all_stored(feeds: Feeds):
+def test_entries_sharing_a_link_are_all_stored(feeds: Feeds) -> None:
     assert _guids(feeds.poll([V1, V2, V3])) == ["tag:v1", "tag:v2", "tag:v3"]
 
 
-def test_entries_with_the_very_same_link_are_all_stored(feeds: Feeds):
+def test_entries_with_the_very_same_link_are_all_stored(feeds: Feeds) -> None:
     same = [(guid, PAGE, title) for guid, _, title in (V1, V2)]
     assert _guids(feeds.poll(same)) == ["tag:v1", "tag:v2"]
 
 
-def test_polling_shared_links_again_adds_nothing(feeds: Feeds):
+def test_polling_shared_links_again_adds_nothing(feeds: Feeds) -> None:
     first = {it.id for it in feeds.poll([V1, V2])}
     assert len(first) == 2
     assert {it.id for it in feeds.poll([V2, V1])} == first
 
 
-def test_stored_item_keeps_its_id_and_mark_when_its_link_becomes_shared(feeds: Feeds):
+def test_stored_item_keeps_its_id_and_mark_when_its_link_becomes_shared(feeds: Feeds) -> None:
     (old,) = feeds.poll([V1])
     mark_processed([old.id], consumer="c")
     assert _guids(feeds.poll([V1, V2])) == ["tag:v1", "tag:v2"]
@@ -111,27 +111,27 @@ def test_stored_item_keeps_its_id_and_mark_when_its_link_becomes_shared(feeds: F
     assert _guids(fetch_recent_items(since="7d", exclude_processed_by="c")) == ["tag:v2"]
 
 
-def test_shared_link_entry_polled_alone_later_is_not_stored_again(feeds: Feeds):
+def test_shared_link_entry_polled_alone_later_is_not_stored_again(feeds: Feeds) -> None:
     both = {it.id for it in feeds.poll([V1, V2])}
     assert len(both) == 2
     assert {it.id for it in feeds.poll([V2])} == both
 
 
-def test_new_guid_on_a_known_link_is_not_a_new_item(feeds: Feeds):
+def test_new_guid_on_a_known_link_is_not_a_new_item(feeds: Feeds) -> None:
     """Some feeds change the guid each time they revise a story."""
     feeds.poll([("story#1", "https://log.example.com/story", "Will shops open?")])
     items = feeds.poll([("story#2", "https://log.example.com/story", "Which shops are open today")])
     assert _guids(items) == ["story#1"]
 
 
-def test_same_link_in_two_feeds_is_one_item(feeds: Feeds):
+def test_same_link_in_two_feeds_is_one_item(feeds: Feeds) -> None:
     link = "https://example.com/story"
     assert len(feeds.poll([("a", link, "One headline")], [("b", link, "Another title")])) == 1
 
 
 def test_dropping_a_new_guid_on_a_known_link_is_logged(
     feeds: Feeds, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     feeds.poll([V1])
     monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
     with caplog.at_level("INFO", logger="aib_reader.api"):
@@ -139,61 +139,77 @@ def test_dropping_a_new_guid_on_a_known_link_is_logged(
     assert any("tag:v1" in m and "tag:v2" in m for m in caplog.messages)
 
 
-def test_revised_guid_on_a_shared_link_is_not_a_new_item(feeds: Feeds):
+def test_revised_guid_on_a_shared_link_is_not_a_new_item(feeds: Feeds) -> None:
     """The page was shared in the first fetch, and its entries have ids made with the guid."""
     feeds.poll([V1, V2])
     items = feeds.poll([("tag:v2-revised", V2[1], "Release two, corrected")])
     assert _guids(items) == ["tag:v1", "tag:v2"]
 
 
-def test_entry_stored_alone_is_not_stored_again_from_a_second_feed(feeds: Feeds):
+def test_entry_stored_alone_is_not_stored_again_from_a_second_feed(feeds: Feeds) -> None:
     feeds.poll([V1])
     assert _guids(feeds.poll([V1, V2], [V1, V2])) == ["tag:v1", "tag:v2"]
 
 
-def test_shared_entry_is_not_stored_again_when_a_second_feed_has_it_alone(feeds: Feeds):
+def test_shared_entry_is_not_stored_again_when_a_second_feed_has_it_alone(feeds: Feeds) -> None:
     feeds.poll([V1, V2], [V1, V2])
     assert _guids(feeds.poll([V1, V2], [V1])) == ["tag:v1", "tag:v2"]
 
 
 def _second_poll_after(
     read: str, feeds: Feeds, monkeypatch: pytest.MonkeyPatch, log: list[Entry]
-) -> threading.Thread:
+) -> Callable[[], None]:
     """Arrange a second poll, of ``log``, on its own connection. It starts once the next poll
     has called the store method ``read``, and gets a moment to finish before that poll goes
-    on with what it read. When the store makes it wait instead, it runs afterwards."""
+    on with what it read. When the store makes it wait instead, it runs afterwards. Call the
+    returned function to wait for it; that raises whatever the second poll raised."""
     real = getattr(sqlite_mod.SqliteStore, read)
-    second = threading.Thread(target=feeds.poll, args=(log,))
+    pool = ThreadPoolExecutor(max_workers=1)
+    second: list[Future[list[Item]]] = []
 
     def read_then_poll(self: sqlite_mod.SqliteStore, *args: Any, **kw: Any) -> Any:
         result = real(self, *args, **kw)
-        if second.ident is None:
-            second.start()
-            second.join(timeout=0.3)
+        if not second:
+            second.append(pool.submit(feeds.poll, log))
+            wait(second, timeout=0.3)
         return result
 
+    def finish() -> None:
+        pool.shutdown()
+        second[0].result()
+
     monkeypatch.setattr(sqlite_mod.SqliteStore, read, read_then_poll)
-    return second
+    return finish
 
 
-def test_two_polls_at_once_store_an_entry_once(feeds: Feeds, monkeypatch: pytest.MonkeyPatch):
-    second = _second_poll_after("entries_with_link", feeds, monkeypatch, [V1, V2])
+def test_two_polls_at_once_store_an_entry_once(feeds: Feeds, monkeypatch: pytest.MonkeyPatch) -> None:
+    finish_second = _second_poll_after("entries_with_link", feeds, monkeypatch, [V1, V2])
     feeds.poll([V1])
-    second.join()
+    finish_second()
     assert _guids(fetch_recent_items(since="7d")) == ["tag:v1", "tag:v2"]
 
 
-def test_two_polls_at_once_still_hide_a_repeated_title(feeds: Feeds, monkeypatch: pytest.MonkeyPatch):
+def test_two_polls_at_once_still_hide_a_repeated_title(feeds: Feeds, monkeypatch: pytest.MonkeyPatch) -> None:
     a, b = ("a", PAGE, "Service update"), ("b", PAGE, "Service update")
-    second = _second_poll_after("recent_items_for_feed_categories", feeds, monkeypatch, [a])
+    finish_second = _second_poll_after("recent_items_for_feed_categories", feeds, monkeypatch, [a])
     feeds.poll([a, b])
-    second.join()
+    finish_second()
     assert _guids(fetch_recent_items(since="7d")) == ["a"]
+
+
+def test_skip_log_names_a_guid_when_an_entry_without_one_was_stored_first(
+    feeds: Feeds, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feeds.poll([("", PAGE, "No guid here"), V1])
+    monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
+    with caplog.at_level("INFO", logger="aib_reader.api"):
+        feeds.poll([V2])
+    assert any("tag:v1" in m and "tag:v2" in m for m in caplog.messages)
 
 
 def test_skip_log_does_not_name_a_link_that_is_not_stored(
     feeds: Feeds, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-):
+) -> None:
     """An entry with no link gets its id from the guid, and a guid can look like a link."""
     feeds.poll([(PAGE, "", "No link here")])
     monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
@@ -203,7 +219,7 @@ def test_skip_log_does_not_name_a_link_that_is_not_stored(
     assert about_it and not any("stored already" in m or "stored with guid" in m for m in about_it)
 
 
-def test_shared_link_entries_with_the_same_title_are_both_stored_and_one_is_shown(feeds: Feeds, tmp_path: Path):
+def test_shared_link_entries_with_the_same_title_are_both_stored_and_one_is_shown(feeds: Feeds, tmp_path: Path) -> None:
     """Ids and titles are separate checks: the same-feed title rule still hides a repeat."""
     assert len(feeds.poll([("a", PAGE, "Service update"), ("b", PAGE, "Service update")])) == 1
     with sqlite3.connect(tmp_path / "store.db") as conn:

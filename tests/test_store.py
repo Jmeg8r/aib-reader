@@ -250,11 +250,20 @@ def test_processed_items_are_returned_by_default(two_items):
     assert _ids(two_items.recent_items(since=SINCE, limit=50)) == ["newer", "older"]
 
 
-def test_item_batch_undoes_everything_on_an_exception(store):
+def test_item_batch_undoes_everything_on_an_exception(store: SqliteStore) -> None:
     store.upsert_feeds([Feed(id="f1", url="https://e.com/rss", categories=["AI World"])])
     with pytest.raises(RuntimeError), store.item_batch():
         store.add_item(_item("i1", "f1", "Half done"))
+        store.mark_processed(["i1"], consumer="c")
+        store.record_fetch_failure("f1", status=500, error="x")
         raise RuntimeError("stop")
     assert not store.item_exists("i1")
+    assert store.connect().execute("SELECT COUNT(*) FROM processed_items").fetchone()[0] == 0
+    assert store.feed_health()[0]["consecutive_failures"] == 0
     store.add_item(_item("i2", "f1", "After"))  # commits by itself again
     assert not store.connect().in_transaction
+
+
+def test_a_writer_waits_sixty_seconds_for_the_lock(store: SqliteStore) -> None:
+    """SQLite's Python default is 5 s, which a feed with thousands of new entries can exceed."""
+    assert store.connect().execute("PRAGMA busy_timeout").fetchone()[0] == 60_000
