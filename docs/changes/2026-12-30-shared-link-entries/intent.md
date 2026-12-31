@@ -46,6 +46,9 @@ read-only. 205 answered, with 7,149 entries. Two feeds lose entries, 46 in that 
 The 91 feeds that did not answer could not be measured.
 
 ## Proposed outcome
+This is about entries that reach storage. The first fetch of a new feed still leaves out entries
+older than its horizon (14 days by default).
+
 - When two or more entries in one fetch of a feed have the same link and different guids, each
   is stored as its own item. The title rules can still hide one of them as a repeat.
 - Every item already stored keeps its id, and so its processed marks. An entry already stored is
@@ -56,9 +59,10 @@ The 91 feeds that did not answer could not be measured.
   says so.
 
 ## Affected users and systems
-`aib-pipeline` and the MCP consumers. A missing entry is stored when a fetch lists it with another
-entry of its page that has a different guid. Queries then treat it like any other item: the title
-rules, the time window, the category and processed marks can each leave it out.
+`aib-pipeline` and the MCP consumers. A missing entry of a feed that has been fetched before is
+stored when a fetch lists it with another entry of its page that has a different guid. Queries
+then treat it like any other item: the title rules, the time window, the category and processed
+marks can each leave it out.
 
 ## Constraints
 - No schema change, no change to a public function's arguments, no `mcp` import in the

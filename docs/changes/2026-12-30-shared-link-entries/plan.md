@@ -40,6 +40,7 @@ linear: ASTGL-226
 - **A revised guid listed beside other entries of its page** is stored as a new entry.
 - **An entry with no guid on a shared link** is judged by the link alone, so it is stored only if
   nothing on that link is stored yet.
+- **A new feed's first fetch still leaves out entries older than its horizon,** shared link or not.
 - **A missing entry is stored only when a fetch lists it with another entry of its page that has a different guid.** A feed
   that answers 304 (not modified) lists nothing, and if the other entry has left the feed the
   missing one is skipped, and logged. The entries added include older ones, such as podcast episodes
