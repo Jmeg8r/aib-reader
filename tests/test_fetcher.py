@@ -232,6 +232,7 @@ _RDF_CHANNEL_NAMING_ATOM = _RDF_CHANNEL.replace(b"<rdf:RDF ", b"<rdf:RDF " + _AT
 _INVENTORY = b'<rss xmlns="urn:inventory"><channel>status</channel></rss>'
 _NESTED = b"<rss><error><channel>support</channel></error></rss>"
 _BLANK_LINK = b'<error><entry><link href=" "/></entry></error>'
+_TITLED_XML = b"<page><title>Log in</title></page>"
 _OTHER_FEED = b'<x:feed xmlns:x="urn:catalog"/>'
 _CATALOG = b'<feed xmlns="urn:catalog"><error>Login required</error></feed>'
 _BARE_FEED = b"<feed><error>Login required</error></feed>"
@@ -251,7 +252,7 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
     _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, _RDF_DATA, _RDF_CHANNEL,
     _OTHER_FEED,
     _CATALOG, _BARE_FEED, _RSS_ERROR, _BLANK_ENTRY,
-    _RDF_CHANNEL_NAMING_ATOM, _INVENTORY, _NESTED, _BLANK_LINK,
+    _RDF_CHANNEL_NAMING_ATOM, _INVENTORY, _NESTED, _BLANK_LINK, _TITLED_XML,
     b"", b"Service unavailable",
 ])
 async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
@@ -350,10 +351,12 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
     assert delays == [0.3, 0.3]
 
 
-async def test_stopping_the_whole_refresh_is_passed_on() -> None:
+@pytest.mark.parametrize("batch", [True, False])
+async def test_stopping_the_whole_refresh_is_passed_on(batch: bool) -> None:
     events: list[str] = []
     fetcher = _fetcher(lambda r: httpx.Response(200, stream=_Trickle(events=events)))
-    task = asyncio.create_task(fetcher.fetch_many([Feed(id="f", url="https://example.com/rss")]))
+    feed = Feed(id="f", url="https://example.com/rss")
+    task = asyncio.create_task(fetcher.fetch_many([feed]) if batch else fetcher.fetch_feed(feed))
     await asyncio.sleep(0.1)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
