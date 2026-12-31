@@ -7,6 +7,7 @@ import itertools
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from aib_reader import RecentItemsQuery, _time, fetch_recent_items, mark_processed, mcp_server
 from aib_reader.models import Feed, Item
@@ -99,6 +100,49 @@ def test_invalid_since_fetched_is_refused_by_name(seeded, bad):
 def test_invalid_since_is_refused_by_name(seeded, bad):
     with pytest.raises(ValueError, match="`since`"):
         fetch_recent_items(since=bad)
+
+
+# Each of these is accepted by ``since``, which reads the time or the year wrong.
+MISREAD = [
+    "20260601120000",  # read as 20:00: the first hour digit is taken for the separator
+    "2026-06-01x12:00",
+    "2026-06-01+05:00",  # a date with an offset, read as 05:00
+    "20260601-0500",
+    pytest.param(3600, id="int"),
+]
+
+
+@pytest.mark.parametrize("bad", MISREAD)
+def test_since_fetched_refuses_what_it_would_misread(seeded, bad):
+    with pytest.raises(ValueError, match="`since_fetched`"):
+        fetch_recent_items(since_fetched=bad)
+
+
+@pytest.mark.parametrize("bad", ["20260601120000", "2026-06-01+05:00"])
+def test_mcp_tool_refuses_a_since_fetched_it_would_misread(seeded, bad):
+    with pytest.raises(ToolError, match="`since_fetched`"):
+        asyncio.run(mcp_server.mcp.call_tool("recent_items", {"since_fetched": bad}))
+
+
+@pytest.mark.parametrize("good", [
+    "2026-06-01T12:00:00Z", "2026-06-01 12:00:00+00:00", "2026-06-01t14:00+02:00",
+    "20260601T120000", "2026-06-01T12",
+])
+def test_since_fetched_reads_a_date_and_time(seeded, good):
+    noon = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    _add(seeded, "at-noon", published=noon, fetched=noon)
+    _add(seeded, "before", published=noon, fetched=noon - timedelta(microseconds=1))
+    ids = _ids(fetch_recent_items(since_fetched=good))
+    assert "at-noon" in ids and "before" not in ids
+
+
+@pytest.mark.parametrize("good", ["2026-06-01", "20260601", "2026-06", "2026-W23", "2026-152"])
+def test_since_fetched_reads_a_date_alone_as_its_first_moment(seeded, good):
+    midnight = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    _add(seeded, "at-midnight", published=midnight, fetched=midnight)
+    _add(seeded, "before", published=midnight, fetched=midnight - timedelta(microseconds=1))
+    ids = _ids(fetch_recent_items(since_fetched=good))
+    assert "at-midnight" in ids and "before" not in ids
 
 
 def test_both_windows_are_measured_from_one_moment(seeded, monkeypatch):
