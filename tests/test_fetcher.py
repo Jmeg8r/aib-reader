@@ -233,6 +233,8 @@ _INVENTORY = b'<rss xmlns="urn:inventory"><channel>status</channel></rss>'
 _NESTED = b"<rss><error><channel>support</channel></error></rss>"
 _BLANK_LINK = b'<error><entry><link href=" "/></entry></error>'
 _LINKED_LOGIN = b'<html><head><link rel="alternate" href="/login"/></head><body>x</body></html>'
+_STYLED_LOGIN = b"<html " + _ATOM + b'><head><link rel="stylesheet" href="/a.css"/></head></html>'
+_BLANK_SELF = b'<feed xmlns="http://www.w3.org/2005/Atom"><link rel="self" href=" "/></feed>'
 _CUT_OFF_RSS = b'<rss version="2.0"><channel><title>News</title>'
 # feedparser opens a file when it is given a name in place of a document.
 _FILE_NAME = str(FIXTURES / "clean.xml").encode()
@@ -260,7 +262,7 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
     _OTHER_FEED,
     _CATALOG, _BARE_FEED, _RSS_ERROR, _BLANK_ENTRY,
     _RDF_CHANNEL_NAMING_ATOM, _INVENTORY, _NESTED, _BLANK_LINK, _LINKED_LOGIN,
-    _CUT_OFF_RSS, _FILE_NAME,
+    _CUT_OFF_RSS, _FILE_NAME, _STYLED_LOGIN, _BLANK_SELF,
     b"", b"Service unavailable",
 ])
 async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
