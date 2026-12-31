@@ -210,8 +210,8 @@ def _is_feed(parsed: feedparser.FeedParserDict) -> bool:
     """True if the page holds a story, or describes itself the way a feed does.
 
     WHY not the format feedparser names, alone: it names one for a login page that only
-    mentions the Atom namespace, and for other XML whose elements are called rss or feed. None
-    of those gives the feed a title or a link of its own.
+    mentions the Atom namespace, and for other XML whose elements are called rss or feed. A
+    title or a link for the feed itself is what such pages usually lack.
     """
     if any(_has_any(entry, "title", "link", "id", "summary") for entry in parsed.entries):
         return True

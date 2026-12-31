@@ -31,10 +31,9 @@ And a feed that keeps sending a little data never reaches the read timeout, so t
 waits for it, and the pipeline's daily run with it.
 
 ## Proposed outcome
-Such a page is a failed feed. After a minute, or
-the configured read timeout when that is longer, a request is cancelled and is a failed feed. An
-answer that completes before the cancellation arrives is kept. The other
-feeds are read as before.
+Such a page is a failed feed, within the limits plan.md states. After a minute, or the configured
+read timeout when that is longer, a request is cancelled and is a failed feed. An answer that
+completes before the cancellation arrives is kept. The other feeds are read as before.
 
 ## Constraints
 - A real feed with no entries still counts as read, and stories are kept even when the page
