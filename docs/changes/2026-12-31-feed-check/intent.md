@@ -37,7 +37,7 @@ answer that completes before the cancellation arrives is kept. The other
 feeds are read as before.
 
 ## Constraints
-- A real feed with no entries still counts as read, and entries are kept even when the page
+- A real feed with no entries still counts as read, and stories are kept even when the page
   names no feed format.
 - Tests make no network call.
 
