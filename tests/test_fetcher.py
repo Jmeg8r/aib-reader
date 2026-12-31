@@ -586,3 +586,33 @@ async def test_a_story_whose_link_was_hidden_keeps_the_id_it_had() -> None:
         result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
         ids.append([(item.id, item.url) for item in result.items])
     assert ids[0] == ids[1] == [("711430f6164e9380", None)]
+
+
+_NOT_PAGES = ["application/rss+xml", "application/json", "image/png"]
+
+
+@pytest.mark.parametrize("kind", _NOT_PAGES)
+async def test_a_link_to_something_else_after_a_links_element_is_no_address(kind: str) -> None:
+    """After a <links> element feedparser hands over the next link whole, whatever it leads to."""
+    link = f'<a:link rel="alternate" type="{kind}" href="https://n.example/c.xml"/>'.encode()
+    body = b'<rss version="2.0" xmlns:a="http://www.w3.org/2005/Atom"><channel><title>S</title>'
+    for name in (b"A", b"B"):
+        body += b"<item><title>" + name + b'</title><links xmlns="urn:x" count="0"/>' + link
+        body += b"</item>"
+    fetcher = _fetcher(lambda r: httpx.Response(200, content=body + b"</channel></rss>"))
+    result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+    assert [item.url for item in result.items] == [None, None]
+    assert len({item.id for item in result.items}) == 2
+
+
+@pytest.mark.parametrize(("kind", "ok"), [
+    *[(kind, False) for kind in _NOT_PAGES],
+    ("text/html", True), ("application/xhtml+xml", True), ("XHTML", True), (None, True),
+])
+async def test_only_a_link_to_a_page_makes_a_story(kind: str | None, ok: bool) -> None:
+    typed = f' type="{kind}"' if kind else ""
+    link = f'<link rel="alternate"{typed} href="https://n.example/a"/><link/>'.encode()
+    body = b"<catalog><entry>" + link + b"</entry></catalog>"
+    fetcher = _fetcher(lambda r: httpx.Response(200, content=body))
+    result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+    assert result.ok is ok
