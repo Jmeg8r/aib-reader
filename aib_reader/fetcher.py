@@ -203,20 +203,35 @@ def _separate_shared_links(items: list[Item]) -> None:
 FEED_DEADLINE_SECONDS = 60.0
 
 
-_FEED_ROOTS = frozenset({"rss", "feed", "rdf"})
+_ATOM_FEEDS = frozenset({"{http://www.w3.org/2005/Atom}feed", "{http://purl.org/atom/ns#}feed"})
+# What a stored story is made of. An entry with none of them would be stored blank.
+_STORY_PARTS = ("title", "link", "id", "summary")
 
 
-def _root_name(content: bytes, encoding: str | None) -> str:
-    """The name of an XML document's outermost element, in lower case, or "" if it has none."""
+def _is_feed(parsed: feedparser.FeedParserDict, content: bytes) -> bool:
+    """True if the page holds a story, or is built as a feed that has none at the moment.
+
+    WHY not feedparser's word for it: it parses login and error pages without complaint, takes
+    a mention of the Atom namespace for a format, and makes a blank story of any <entry>.
+    """
+    if any(entry.get(part) for entry in parsed.entries for part in _STORY_PARTS):
+        return True
+    return bool(parsed.get("version")) and _is_built_as_a_feed(content, parsed.get("encoding"))
+
+
+def _is_built_as_a_feed(content: bytes, encoding: str | None) -> bool:
+    """True for an Atom feed by its namespace, and for RSS or RDF that has a channel."""
     try:
         text = content.decode(encoding or "utf-8", "replace").lstrip("\ufeff \t\r\n")
         # The declaration goes: it names the old encoding, which the XML parser may not know.
         body = re.sub(r"^<\?xml\s[^>]*\?>", "", text).lstrip().encode("utf-8")
-        for _, element in ElementTree.iterparse(BytesIO(body), events=("start",)):
-            return element.tag.rpartition("}")[2].lower()
+        tags = (e.tag for _, e in ElementTree.iterparse(BytesIO(body), events=("start",)))
+        root = next(tags)
+        if root.rpartition("}")[2].lower() not in ("rss", "rdf"):
+            return root in _ATOM_FEEDS
+        return any(tag.rpartition("}")[2].lower() == "channel" for tag in tags)
     except (ElementTree.ParseError, LookupError):
-        pass  # not XML, or an encoding nobody knows: it has no root to name
-    return ""
+        return False  # not XML, or an encoding nobody knows
 
 
 class HttpxFetcher:
@@ -314,13 +329,7 @@ class HttpxFetcher:
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"unparseable: {reason}")
 
-        # A login or error page parses without complaint. With no entries, a feed must show both
-        # signs of one: a page that only mentions the Atom namespace is given a feed format too,
-        # and other XML can have a root of the same name.
-        if not parsed.entries and (
-            not parsed.get("version")
-            or _root_name(resp.content, parsed.get("encoding")) not in _FEED_ROOTS
-        ):
+        if not _is_feed(parsed, resp.content):
             log.warning("feed %s: the page is not a feed", feed.title or feed.url)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error="the page is not a feed")
