@@ -27,15 +27,16 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def parse_since(since: str, *, now: datetime | None = None) -> datetime:
-    """Resolve a ``since`` argument to a UTC cutoff datetime (the lower bound).
+def parse_since(since: str, *, now: datetime | None = None, name: str = "since") -> datetime:
+    """Resolve a ``since`` or ``since_fetched`` argument to a UTC cutoff datetime (the lower bound).
 
     Accepts a suffix duration (``"24h"``, ``"7d"``, ``"2w"``) interpreted as
     "now minus that span", or an absolute ISO-8601 timestamp. Raises
-    ``ValueError`` on anything else — there is no silent default.
+    ``ValueError`` on anything else — there is no silent default. ``name`` is the
+    argument the error message blames.
     """
     if since is None or not str(since).strip():
-        raise ValueError("`since` is required (e.g. '24h', '7d', or an ISO-8601 timestamp)")
+        raise ValueError(f"`{name}` is required (e.g. '24h', '7d', or an ISO-8601 timestamp)")
 
     now = to_utc(now) if now is not None else now_utc()
 
@@ -50,7 +51,7 @@ def parse_since(since: str, *, now: datetime | None = None) -> datetime:
         parsed = _dateparser.isoparse(str(since))
     except (ValueError, OverflowError) as exc:
         raise ValueError(
-            f"invalid `since`={since!r}: expected duration like '24h'/'7d'/'2w' "
+            f"invalid `{name}`={since!r}: expected duration like '24h'/'7d'/'2w' "
             f"or an ISO-8601 timestamp"
         ) from exc
     return to_utc(parsed)

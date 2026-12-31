@@ -59,10 +59,12 @@ class Item(BaseModel):
 
 
 class RecentItemsQuery(BaseModel):
-    """Parameters for a recent-items query. ``since`` accepts a suffix duration
-    (``"24h"`` / ``"7d"`` / ``"2w"``) or an ISO-8601 timestamp."""
+    """Parameters for a recent-items query. ``since`` and
+    ``since_fetched`` accept a suffix duration (``"24h"`` / ``"7d"`` / ``"2w"``) or an
+    ISO-8601 timestamp. With neither, ``fetch_recent_items`` uses ``since="24h"``."""
 
-    since: str | None = Field("24h", description="Duration suffix or ISO-8601 timestamp.")
+    since: str | None = Field(None, description="Published since: duration or ISO-8601.")
+    since_fetched: str | None = Field(None, description="First fetched since: same forms.")
     limit: int = Field(100, ge=1, le=1000)
     category: str | None = Field(None, description="Exact category match if set.")
     exclude_processed_by: str | None = Field(

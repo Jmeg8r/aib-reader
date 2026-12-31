@@ -204,17 +204,25 @@ def poll_feeds(categories: list[str] | None = None) -> PollSummary:
     return PollSummary(feeds_polled=polled, feeds_failed=failed, new_items=new_items)
 
 
+_DEFAULT_SINCE = "24h"
+
+
 def fetch_recent_items(
-    since: str = "24h",
+    since: str | None = None,
     limit: int = 100,
     category: str | None = None,
     exclude_processed_by: str | None = None,
+    since_fetched: str | None = None,
 ) -> list[Item]:
     """Return newest-first, dedupped recent items from the local store.
 
-    Read-only (no network). ``since`` accepts a duration suffix (``"24h"`` /
-    ``"7d"`` / ``"2w"``) or an ISO-8601 timestamp; invalid input raises
-    ``ValueError``. ``category`` is an exact match when provided.
+    Read-only (no network). ``since`` goes by publish date, or by fetch date when an
+    item has no publish date or a later one. ``since_fetched`` goes by when the item was
+    first fetched, so it also returns a story published before the window. Given both,
+    an item must pass both. Given neither, ``since`` is ``"24h"``.
+    Each accepts a duration suffix (``"24h"`` / ``"7d"`` / ``"2w"``) or an ISO-8601
+    timestamp; invalid input raises ``ValueError``. ``category`` is an exact match when
+    provided.
 
     ``exclude_processed_by`` names a consumer: items it has passed to
     ``mark_processed`` are left out, before ``limit`` applies. By default
@@ -222,13 +230,20 @@ def fetch_recent_items(
     """
     from aib_reader._time import parse_since  # local import keeps module load light
 
-    cutoff = parse_since(since)
+    if since is None and since_fetched is None:
+        since = _DEFAULT_SINCE
+    cutoff = None if since is None else parse_since(since)
+    fetched_cutoff = (
+        None if since_fetched is None else parse_since(since_fetched, name="since_fetched")
+    )
     log.debug(
-        "fetch_recent_items since=%s (cutoff=%s) limit=%s category=%s exclude_processed_by=%s",
-        since, cutoff, limit, category, exclude_processed_by,
+        "fetch_recent_items since=%s (cutoff=%s) since_fetched=%s (cutoff=%s) limit=%s "
+        "category=%s exclude_processed_by=%s",
+        since, cutoff, since_fetched, fetched_cutoff, limit, category, exclude_processed_by,
     )
     return _store().recent_items(
-        since=cutoff, limit=limit, category=category, exclude_processed_by=exclude_processed_by
+        since=cutoff, limit=limit, category=category,
+        exclude_processed_by=exclude_processed_by, since_fetched=fetched_cutoff,
     )
 
 
