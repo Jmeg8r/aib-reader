@@ -97,9 +97,9 @@ _FEEDS_ADDED_COLUMNS = {
 # A row is a survivor (not a fuzzy duplicate) when this predicate holds.
 _SURVIVOR_PREDICATE = "(items.canonical_item_id IS NULL OR items.canonical_item_id = items.id)"
 
-# When an item counts as new, for time windows and newest-first order. Without a publish
-# date it is the fetch date. A publish date after the fetch is wrong, since the item was
-# already public, and would keep it ahead of every current one until that date passed.
+# The time an item is ranked and windowed by: its publish date, or its fetch date when it has
+# no publish date or a later one. WHY the cap: a feed may date an item ahead, and it would
+# otherwise outrank newer items until that date passed.
 _ITEM_TIME = "MIN(COALESCE(items.published_at, items.fetched_at), items.fetched_at)"
 
 

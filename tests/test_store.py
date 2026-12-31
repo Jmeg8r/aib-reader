@@ -306,7 +306,10 @@ def test_a_future_dated_story_ranks_by_its_fetch_date_everywhere(future_dated):
     future_dated.add_item(_item("old", "f1", "Old story", published=NOW - timedelta(days=2)))
     since = NOW - timedelta(days=3)
     expected = ["current", "ahead", "old"]
-    assert _ids(future_dated.recent_items(since=since, limit=50)) == expected
+    items = future_dated.recent_items(since=since, limit=50)
+    assert _ids(items) == expected
+    # Only the ranking is capped. The item keeps both of its dates.
+    assert (items[1].published_at, items[1].fetched_at) == (LATER, NOW - timedelta(days=1))
     assert _ids(future_dated.recent_items(since=since, limit=50, category="AI World")) == expected
     assert _ids(future_dated.search_items("story", 50)) == expected
     pool = future_dated.recent_items_for_feed_categories(["AI World"], since=since)

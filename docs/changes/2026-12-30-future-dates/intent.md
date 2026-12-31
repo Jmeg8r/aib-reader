@@ -26,14 +26,14 @@ touches:
 Track: T1, one ordering rule in the store. No new surface and no schema change.
 
 ## Problem
-Finding 7 (P2) of the Codex round 7 review of aib-pipeline pull request 1. Queries order and
-filter by the publish date a feed gives. A story dated in the future sorts ahead of every
-current one and stays inside every time window until that date passes. With a limit, it
-pushes current news out of the daily briefing.
+Finding 7 (P2) of the Codex round 7 review of aib-pipeline pull request 1. Queries filter and
+sort by an item's publish date. When a feed dates an item in the future, it outranks items
+fetched later, and stays inside every time window, until that date passes. With a limit, it
+can push current stories out of the daily briefing.
 
 ## Proposed outcome
-A story counts from its publish date or its fetch date, whichever is earlier. It was already
-public when it was fetched, so a later publish date cannot be right.
+For ranking and time windows, a publish date later than the fetch date counts as the fetch
+date.
 
 ## Affected users and systems
 - Every caller of the recent and search queries.
