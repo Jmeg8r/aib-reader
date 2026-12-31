@@ -54,7 +54,8 @@ def recent_items(
 ) -> list[dict]:
     """Newest-first, dedupped recent items. ``since`` (by publish date) and
     ``since_fetched`` (by the fetch that stored the item, however old it is) =
-    '24h'/'7d'/'2w' or a timestamp like '2026-06-01T12:00:00Z'. Given both, both apply; given neither, ``since`` is '24h'.
+    '24h'/'7d'/'2w' or a timestamp like '2026-06-01T12:00:00Z'. Given both,
+    both apply; given neither, ``since`` is '24h'.
     ``exclude_processed_by`` leaves out items that consumer has marked processed."""
     log.info(
         "mcp:recent_items since=%s since_fetched=%s limit=%s category=%s exclude_processed_by=%s",

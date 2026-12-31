@@ -14,8 +14,7 @@ from dateutil import parser as _dateparser
 
 _SINCE_RE = re.compile(r"^\s*(\d+)\s*([hdw])\s*$", re.IGNORECASE)
 _UNIT_TO_HOURS = {"h": 1, "d": 24, "w": 24 * 7}
-# The only timestamps ``since_fetched`` accepts. Every part has a fixed number of digits, so
-# a cut-off or run-together value cannot match as something else.
+# The only timestamps ``since_fetched`` accepts. The whole value has to match.
 _TIMESTAMP_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
     r"([T ]([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9](\.[0-9]+)?)?"

@@ -222,8 +222,8 @@ def fetch_recent_items(
     both, an item must pass both. Given neither, ``since`` is ``"24h"``.
     Each accepts a duration suffix (``"24h"`` / ``"7d"`` / ``"2w"``) or a timestamp:
     ISO-8601 for ``since``, and a date like ``"2026-06-01"`` with an optional time like
-    ``"T12:00:00Z"`` for ``since_fetched``. Invalid input raises ``ValueError``. ``category`` is an exact match when
-    provided.
+    ``"T12:00:00Z"`` for ``since_fetched``. Invalid input raises ``ValueError``.
+    ``category`` is an exact match when provided.
 
     ``exclude_processed_by`` names a consumer: items it has passed to
     ``mark_processed`` are left out, before ``limit`` applies. By default

@@ -12,7 +12,7 @@ linear: ASTGL-229
   `aib_reader/_time.py`, `aib_reader/models.py`, `aib_reader/mcp_server.py`
 - New `tests/test_since_fetched.py`; `tests/test_mcp_server.py`, whose exact-call test gains
   the argument
-- `README.md`, `docs/reviews/2026-12-30-adversarial-review.md` (finding 5 marked fixed)
+- `README.md`, `docs/reviews/2026-12-30-adversarial-review.md` (finding 5 marked built)
 
 ## Order of work
 1. James accepts `evals.md`.
