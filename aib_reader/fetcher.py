@@ -9,14 +9,11 @@ isolation — one bad feed never aborts the whole ingest.
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from io import BytesIO
 from typing import Protocol
 from urllib.parse import unquote, urlencode, urlsplit
-from xml.etree import ElementTree
 
 import feedparser
 import httpx
@@ -203,35 +200,21 @@ def _separate_shared_links(items: list[Item]) -> None:
 FEED_DEADLINE_SECONDS = 60.0
 
 
-_ATOM_FEEDS = frozenset({"{http://www.w3.org/2005/Atom}feed", "{http://purl.org/atom/ns#}feed"})
-# What a stored story is made of. An entry with none of them would be stored blank.
-_STORY_PARTS = ("title", "link", "id", "summary")
+def _has_any(source: feedparser.FeedParserDict, *parts: str) -> bool:
+    """True if one of these fields holds text, read the way _entry_to_item reads it."""
+    return any((source.get(part) or "").strip() for part in parts)
 
 
-def _is_feed(parsed: feedparser.FeedParserDict, content: bytes) -> bool:
-    """True if the page holds a story, or is built as a feed that has none at the moment.
+def _is_feed(parsed: feedparser.FeedParserDict) -> bool:
+    """True if the page holds a story, or describes itself the way a feed does.
 
-    WHY not feedparser's word for it: it parses login and error pages without complaint, takes
-    a mention of the Atom namespace for a format, and makes a blank story of any <entry>.
+    WHY not the format feedparser names, alone: it names one for a login page that only
+    mentions the Atom namespace, and for other XML whose elements are called rss or feed. None
+    of those gives the feed a title or a link of its own.
     """
-    if any(entry.get(part) for entry in parsed.entries for part in _STORY_PARTS):
+    if any(_has_any(entry, "title", "link", "id", "summary") for entry in parsed.entries):
         return True
-    return bool(parsed.get("version")) and _is_built_as_a_feed(content, parsed.get("encoding"))
-
-
-def _is_built_as_a_feed(content: bytes, encoding: str | None) -> bool:
-    """True for an Atom feed by its namespace, and for RSS or RDF that has a channel."""
-    try:
-        text = content.decode(encoding or "utf-8", "replace").lstrip("\ufeff \t\r\n")
-        # The declaration goes: it names the old encoding, which the XML parser may not know.
-        body = re.sub(r"^<\?xml\s[^>]*\?>", "", text).lstrip().encode("utf-8")
-        tags = (e.tag for _, e in ElementTree.iterparse(BytesIO(body), events=("start",)))
-        root = next(tags)
-        if root.rpartition("}")[2].lower() not in ("rss", "rdf"):
-            return root in _ATOM_FEEDS
-        return any(tag.rpartition("}")[2].lower() == "channel" for tag in tags)
-    except (ElementTree.ParseError, LookupError):
-        return False  # not XML, or an encoding nobody knows
+    return bool(parsed.get("version")) and _has_any(parsed.feed, "title", "link")
 
 
 class HttpxFetcher:
@@ -286,7 +269,7 @@ class HttpxFetcher:
                 resp = await client.get(request_url, headers=headers)
         except TimeoutError:
             error = f"no complete answer within {self.deadline:g} seconds"
-            log.warning("feed %s: %s", feed.title or feed.url, error)
+            log.warning("feed %s: %s", feed.title or feed.id, error)
             return FetchResult(feed_id=feed.id, ok=False, error=error)
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             # WHY the two extra types: a malformed feed URL raises httpx.InvalidURL
@@ -325,12 +308,12 @@ class HttpxFetcher:
         # only treat it as failure when nothing was salvageable.
         if parsed.bozo and not parsed.entries:
             reason = getattr(parsed, "bozo_exception", "malformed feed")
-            log.warning("feed %s: unparseable: %s", feed.title or feed.url, reason)
+            log.warning("feed %s: unparseable: %s", feed.title or feed.id, reason)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"unparseable: {reason}")
 
-        if not _is_feed(parsed, resp.content):
-            log.warning("feed %s: the page is not a feed", feed.title or feed.url)
+        if not _is_feed(parsed):
+            log.warning("feed %s: the page is not a feed", feed.title or feed.id)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error="the page is not a feed")
 
