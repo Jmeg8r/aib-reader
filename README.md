@@ -73,7 +73,8 @@ leaves out entries older than 14 days (`AIB_READER_FIRST_FETCH_HORIZON_DAYS` cha
 a later fetch can store the ones the feed still lists.
 
 Both accept a suffix duration (`"24h"`, `"7d"`, `"2w"`) or an ISO-8601 timestamp. Times are kept
-to the microsecond, and finer digits in a timestamp are dropped.
+to the microsecond, and finer digits in a timestamp are dropped. Put a `T` or a space between date
+and time: `since_fetched` refuses a timestamp without one, and `since` can misread it.
 
 ## CLI
 

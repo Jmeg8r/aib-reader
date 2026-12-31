@@ -55,7 +55,7 @@ This document describes `main` at `c232d7b`. Since then:
   section says what can still be missed.
 - **Finding 19 is partly closed.** The fix for finding 2 stores each feed's items in one
   transaction, so a poll no longer commits once per item. The rest of finding 19 stands.
-- **Everything else stands.** Findings 5 and 7 to 18 are not fixed, and
+- **Everything else stands.** Findings 7 to 18 are not fixed, and
   `aib-reader doctor` still exits 1 with dead feeds.
 
 ## Status at review time

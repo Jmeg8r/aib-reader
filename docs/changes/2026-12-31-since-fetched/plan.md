@@ -66,3 +66,7 @@ suite and the live comparison.
 - Codex round 2: a timestamp with digits finer than a microsecond loses them, as it already did
   for `since`. That is now documented and tested, not changed: no stored time and no Python
   `datetime` can hold them.
+- Codex round 3: `since_fetched` refuses values that are not text, and a timestamp whose date and
+  time are not separated by `T` or a space. The parser `since` uses reads `"20260601120000"` as
+  20:00. `since` keeps that reading, because this change must not alter it; making it strict too
+  would be a change of its own.
