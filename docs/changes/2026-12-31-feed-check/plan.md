@@ -38,3 +38,6 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
   URL.
 - Codex round 5: feedparser opened a local file when a server answered with a file's name. It is
   now given the answer as a stream. An empty Atom feed with only a link to itself counts as read.
+- Codex round 6: a feed can use an element name that feedparser also uses, such as `links`, and
+  a blank link can hide a good one. Both made a real feed fail. The rule now looks
+  at every link to the feed or its site, and only when feedparser has a list of them.
