@@ -4,6 +4,8 @@ All network is faked via httpx.MockTransport — no real requests."""
 
 from __future__ import annotations
 
+import asyncio
+import time
 from pathlib import Path
 
 import httpx
@@ -216,3 +218,72 @@ async def test_304_prefers_validators_sent_with_the_304():
     assert result.etag == '"new"'
     # The 304 sent no Last-Modified, so the stored one is kept.
     assert result.modified == "Wed, 03 Jun 2026 10:00:00 GMT"
+
+
+_LOGIN = b"<html><head><title>Log in</title></head><body>Subscription required</body></html>"
+_SITEMAP = b'<?xml version="1.0"?><urlset><url><loc>https://example.com/</loc></url></urlset>'
+_EMPTY_RSS = b'<rss version="2.0"><channel><title>Quiet</title></channel></rss>'
+_EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></feed>'
+
+
+@pytest.mark.parametrize("body", [_LOGIN, _SITEMAP, b"", b"Service unavailable"])
+async def test_a_page_that_is_not_a_feed_is_a_failed_feed(body):
+    fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers={"ETag": "x"}))
+    result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+    assert (result.ok, result.items, result.etag) == (False, [], None)
+    assert result.error
+
+
+@pytest.mark.parametrize("body", [_EMPTY_RSS, _EMPTY_ATOM])
+async def test_a_real_feed_with_no_entries_is_still_read(body):
+    fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers={"ETag": "x"}))
+    result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+    assert (result.ok, result.items, result.etag) == (True, [], "x")
+
+
+class _Trickle(httpx.AsyncByteStream):
+    """A body that keeps arriving, so no single read times out."""
+
+    async def __aiter__(self):
+        for _ in range(200):
+            await asyncio.sleep(0.05)
+            yield b" "
+
+
+async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "slow.example.com":
+            return httpx.Response(200, stream=_Trickle())
+        return httpx.Response(200, content=(FIXTURES / "clean.xml").read_bytes())
+
+    monkeypatch.setattr("aib_reader.fetcher.FEED_DEADLINE_SECONDS", 0.3, raising=False)
+    fetcher = HttpxFetcher(
+        user_agent="test/1.0", timeout=0.2, concurrency=4, transport=httpx.MockTransport(handler)
+    )
+    started = time.monotonic()
+    results = {r.feed_id: r for r in await fetcher.fetch_many([
+        Feed(id="slow", url="https://slow.example.com/rss"),
+        Feed(id="good", url="https://good.example.com/rss"),
+    ])}
+    assert time.monotonic() - started < 3
+    assert results["slow"].ok is False
+    assert "within 0.3 seconds" in results["slow"].error
+    assert (results["good"].ok, len(results["good"].items)) == (True, 2)
+
+
+def test_a_feed_gets_a_minute_or_its_longer_read_timeout():
+    from aib_reader import fetcher
+
+    def _limit(timeout):
+        return HttpxFetcher(user_agent="t", timeout=timeout, concurrency=1).deadline
+
+    assert fetcher.FEED_DEADLINE_SECONDS == 60
+    assert (_limit(20.0), _limit(90.0)) == (60, 90)
+
+
+async def test_stories_are_kept_when_the_page_names_no_format():
+    body = b"<channel><item><title>A</title><link>https://example.com/a</link></item></channel>"
+    result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
+        Feed(id="f", url="https://example.com/rss")
+    )
+    assert (result.ok, [i.title for i in result.items]) == (True, ["A"])
