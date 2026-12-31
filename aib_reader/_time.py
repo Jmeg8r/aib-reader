@@ -27,7 +27,9 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def parse_since(since: str, *, now: datetime | None = None, name: str = "since") -> datetime:
+def parse_since(
+    since: str, *, now: datetime | None = None, name: str = "since", strict: bool = False
+) -> datetime:
     """Resolve a ``since`` or ``since_fetched`` argument to a UTC cutoff datetime (the lower bound).
 
     Accepts a suffix duration (``"24h"``, ``"7d"``, ``"2w"``) interpreted as
@@ -35,6 +37,11 @@ def parse_since(since: str, *, now: datetime | None = None, name: str = "since")
     ``ValueError`` on anything else — there is no silent default. Digits finer than a
     microsecond, the precision of every stored time, are dropped. ``name`` is the
     argument the error message blames.
+
+    ``strict`` also refuses values that are not text, and a timestamp whose date and
+    time are not separated by ``T`` or a space. Without it the parser takes any one
+    character there, so ``"20260601120000"`` is read as 20:00. ``since`` keeps that
+    looser reading, so existing calls behave as they did.
     """
     if since is None or not str(since).strip():
         raise ValueError(f"`{name}` is required (e.g. '24h', '7d', or an ISO-8601 timestamp)")
@@ -44,11 +51,16 @@ def parse_since(since: str, *, now: datetime | None = None, name: str = "since")
     # WHY the whole conversion is inside: a well-formed value can still be out of range, in
     # the number, the subtraction or the move to UTC.
     try:
+        if strict and not isinstance(since, str):
+            raise ValueError("not text")
         m = _SINCE_RE.match(str(since))
         if m:
             hours = int(m.group(1)) * _UNIT_TO_HOURS[m.group(2).lower()]
             return now - timedelta(hours=hours)
         # Fall back to absolute ISO-8601.
+        if strict:
+            # Raises unless everything before the separator is one whole date.
+            _dateparser.isoparser().parse_isodate(re.split("[Tt ]", since, maxsplit=1)[0])
         return to_utc(_dateparser.isoparse(str(since)))
     except (ValueError, OverflowError) as exc:
         raise ValueError(

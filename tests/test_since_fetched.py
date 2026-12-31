@@ -102,24 +102,24 @@ def test_invalid_since_is_refused_by_name(seeded, bad):
         fetch_recent_items(since=bad)
 
 
-# Each of these is accepted by ``since``, which reads the time or the year wrong.
-MISREAD = [
+# ``since`` accepts each of these, and reads all but the second as something else.
+MALFORMED = [
     "20260601120000",  # read as 20:00: the first hour digit is taken for the separator
     "2026-06-01x12:00",
     "2026-06-01+05:00",  # a date with an offset, read as 05:00
     "20260601-0500",
-    pytest.param(3600, id="int"),
+    pytest.param(3600, id="int"),  # read as the year 3600
 ]
 
 
-@pytest.mark.parametrize("bad", MISREAD)
-def test_since_fetched_refuses_what_it_would_misread(seeded, bad):
+@pytest.mark.parametrize("bad", MALFORMED)
+def test_since_fetched_refuses_a_malformed_timestamp(seeded, bad):
     with pytest.raises(ValueError, match="`since_fetched`"):
         fetch_recent_items(since_fetched=bad)
 
 
 @pytest.mark.parametrize("bad", ["20260601120000", "2026-06-01+05:00"])
-def test_mcp_tool_refuses_a_since_fetched_it_would_misread(seeded, bad):
+def test_mcp_tool_refuses_a_malformed_since_fetched(seeded, bad):
     with pytest.raises(ToolError, match="`since_fetched`"):
         asyncio.run(mcp_server.mcp.call_tool("recent_items", {"since_fetched": bad}))
 

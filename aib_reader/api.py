@@ -237,7 +237,7 @@ def fetch_recent_items(
     cutoff = None if since is None else _time.parse_since(since, now=now)
     fetched_cutoff = (
         None if since_fetched is None
-        else _time.parse_since(since_fetched, now=now, name="since_fetched")
+        else _time.parse_since(since_fetched, now=now, name="since_fetched", strict=True)
     )
     log.debug(
         "fetch_recent_items since=%s (cutoff=%s) since_fetched=%s (cutoff=%s) limit=%s "
