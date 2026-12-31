@@ -211,7 +211,7 @@ def _root_name(content: bytes, encoding: str | None) -> str:
     try:
         text = content.decode(encoding or "utf-8", "replace").lstrip("\ufeff \t\r\n")
         # The declaration goes: it names the old encoding, which the XML parser may not know.
-        body = re.sub(r"^<\?xml[^>]*>", "", text).lstrip().encode("utf-8")
+        body = re.sub(r"^<\?xml\s[^>]*\?>", "", text).lstrip().encode("utf-8")
         for _, element in ElementTree.iterparse(BytesIO(body), events=("start",)):
             return element.tag.rpartition("}")[2].lower()
     except (ElementTree.ParseError, LookupError):
@@ -314,9 +314,13 @@ class HttpxFetcher:
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"unparseable: {reason}")
 
-        # A login or error page parses without complaint, and one that only mentions the Atom
-        # namespace is even given a feed format. With no entries, the root element decides.
-        if not parsed.entries and _root_name(resp.content, parsed.get("encoding")) not in _FEED_ROOTS:
+        # A login or error page parses without complaint. With no entries, a feed must show both
+        # signs of one: a page that only mentions the Atom namespace is given a feed format too,
+        # and other XML can have a root of the same name.
+        if not parsed.entries and (
+            not parsed.get("version")
+            or _root_name(resp.content, parsed.get("encoding")) not in _FEED_ROOTS
+        ):
             log.warning("feed %s: the page is not a feed", feed.title or feed.url)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error="the page is not a feed")
