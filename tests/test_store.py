@@ -293,6 +293,16 @@ def test_duplicate_candidates_drop_a_future_dated_story_fetched_before_the_windo
     assert _ids(items) == ["current"]
 
 
+def test_an_old_story_fetched_today_stays_outside_the_window(future_dated):
+    # The rule is the earlier date, not the fetch date alone.
+    future_dated.add_item(_item("old", "f1", "Old story", published=NOW - timedelta(days=10)))
+    both = ["current", "ahead"]
+    assert _ids(future_dated.recent_items(since=SINCE, limit=50)) == both
+    assert _ids(future_dated.recent_items(since=SINCE, limit=50, category="AI World")) == both
+    pool = future_dated.recent_items_for_feed_categories(["AI World"], since=SINCE)
+    assert _ids(pool) == both
+
+
 def test_a_story_fetched_exactly_at_the_cutoff_is_inside_the_window(future_dated):
     both = ["current", "ahead"]
     assert _ids(future_dated.recent_items(since=SINCE, limit=50)) == both
@@ -308,7 +318,7 @@ def test_a_future_dated_story_ranks_by_its_fetch_date_everywhere(future_dated):
     expected = ["current", "ahead", "old"]
     items = future_dated.recent_items(since=since, limit=50)
     assert _ids(items) == expected
-    # Only the ranking is capped. The item keeps both of its dates.
+    # The cap applies to ordering and time windows. The item keeps both of its dates.
     assert (items[1].published_at, items[1].fetched_at) == (LATER, NOW - timedelta(days=1))
     assert _ids(future_dated.recent_items(since=since, limit=50, category="AI World")) == expected
     assert _ids(future_dated.search_items("story", 50)) == expected

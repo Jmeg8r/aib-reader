@@ -98,8 +98,8 @@ _FEEDS_ADDED_COLUMNS = {
 _SURVIVOR_PREDICATE = "(items.canonical_item_id IS NULL OR items.canonical_item_id = items.id)"
 
 # The time an item is ranked and windowed by: its publish date, or its fetch date when it has
-# no publish date or a later one. WHY the cap: a feed may date an item ahead, and it would
-# otherwise outrank newer items until that date passed.
+# no publish date or a later one. WHY the cap: a feed may date an item ahead, which could
+# otherwise make it outrank current items fetched later.
 _ITEM_TIME = "MIN(COALESCE(items.published_at, items.fetched_at), items.fetched_at)"
 
 

@@ -26,10 +26,11 @@ touches:
 Track: T1, one ordering rule in the store. No new surface and no schema change.
 
 ## Problem
-Finding 7 (P2) of the Codex round 7 review of aib-pipeline pull request 1. Queries filter and
-sort by an item's publish date. When a feed dates an item in the future, it outranks items
-fetched later, and stays inside every time window, until that date passes. With a limit, it
-can push current stories out of the daily briefing.
+Finding 7 (P2) of the Codex round 7 review of aib-pipeline pull request 1. Queries used
+the publish date when present and the fetch date otherwise. A future publish date could make a
+story outrank current stories fetched later, and keep it eligible long after its fetch date
+fell outside the requested window. With a limit, it could push current stories out of the
+daily briefing.
 
 ## Proposed outcome
 For ranking and time windows, a publish date later than the fetch date counts as the fetch
