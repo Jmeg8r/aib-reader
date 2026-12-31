@@ -228,6 +228,11 @@ _LOGIN_NAMING_ATOM = b"<html " + _ATOM + b"><body>Log in</body></html>"
 _SITEMAP_NAMING_ATOM = b"<!-- <rss> --><urlset " + _ATOM + b"><url/></urlset>"
 _RDF_DATA = b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>'
 _OTHER_FEED = b'<x:feed xmlns:x="urn:catalog"/>'
+_CATALOG = b'<feed xmlns="urn:catalog"><error>Login required</error></feed>'
+_BARE_FEED = b"<feed><error>Login required</error></feed>"
+_RSS_ERROR = b"<rss><error>Access denied</error></rss>"
+_BLANK_ENTRY = b"<error><entry><code>403</code></entry></error>"
+_EMPTY_ATOM_03 = b'<feed version="0.3" xmlns="http://purl.org/atom/ns#"><title>Quiet</title></feed>'
 _STYLED = b'\n<?xml-stylesheet type="text/css" href="a.css" media="(width > 600px)"?>\n'
 _EMPTY_RDF = (
     b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
@@ -239,6 +244,7 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
 
 @pytest.mark.parametrize("body", [
     _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, _RDF_DATA, _OTHER_FEED,
+    _CATALOG, _BARE_FEED, _RSS_ERROR, _BLANK_ENTRY,
     b"", b"Service unavailable",
 ])
 async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
@@ -254,7 +260,7 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
 
 
 @pytest.mark.parametrize("body", [
-    _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_RDF, b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
+    _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_ATOM_03, _EMPTY_RDF, b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
     ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
     b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
 ])
@@ -302,8 +308,14 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
         return httpx.Response(200, content=(FIXTURES / "clean.xml").read_bytes())
 
     monkeypatch.setattr("aib_reader.fetcher.FEED_DEADLINE_SECONDS", limit)
+    delays: list[float | None] = []
+    real_timeout = asyncio.timeout
+    monkeypatch.setattr(
+        "aib_reader.fetcher.asyncio.timeout", lambda d: delays.append(d) or real_timeout(d)
+    )
+    # One at a time: the healthy feed can start only when the stopped one has let go.
     fetcher = HttpxFetcher(
-        user_agent="test/1.0", timeout=read_timeout, concurrency=4,
+        user_agent="test/1.0", timeout=read_timeout, concurrency=1,
         transport=httpx.MockTransport(handler),
     )
     started = time.monotonic()
@@ -316,6 +328,7 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
     assert "within 0.3 seconds" in results["slow"].error
     assert "https://slow.example.com/rss" in caplog.text
     assert (results["good"].ok, len(results["good"].items)) == (True, 2)
+    assert delays == [0.3, 0.3]
 
 
 def test_a_feed_gets_a_minute_or_its_longer_read_timeout() -> None:
@@ -329,10 +342,14 @@ def test_a_feed_gets_a_minute_or_its_longer_read_timeout() -> None:
 
 
 @pytest.mark.parametrize("end", [b"</channel>", b""])  # without it, the XML is malformed
-async def test_stories_are_kept_when_the_page_names_no_format(end: bytes) -> None:
-    item = b"<item><title>A</title><link>https://example.com/a</link></item>"
+@pytest.mark.parametrize("story", [
+    b"<title>A</title><link>https://example.com/a</link>", b"<guid>a-1</guid>",
+    b"<description>A</description>",
+])
+async def test_stories_are_kept_when_the_page_names_no_format(end: bytes, story: bytes) -> None:
+    item = b"<item>" + story + b"</item>"
     body = b"<channel>" + item + end
     result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
         Feed(id="f", url="https://example.com/rss")
     )
-    assert (result.ok, [i.title for i in result.items]) == (True, ["A"])
+    assert (result.ok, len(result.items)) == (True, 1)
