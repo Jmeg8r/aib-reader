@@ -83,6 +83,10 @@ def _is_repeat(item: Item, earlier: Item) -> bool:
     return gap <= timedelta(hours=_SAME_FEED_REPEAT_HOURS)
 
 
+def _guid_words(guid: str | None) -> str:
+    return f"with guid {guid!r}" if guid else "without a guid"
+
+
 def _already_stored(store: SqliteStore, item: Item) -> bool:
     """True when ``item`` must not be stored: it is stored already, or its link is and
     nothing shows that this is another entry.
@@ -100,8 +104,8 @@ def _already_stored(store: SqliteStore, item: Item) -> bool:
         if own_guids and item.guid not in own_guids:
             stored_guid = next((guid for guid in own_guids if guid), None)
             log.info(
-                "dedup: skipped %r (guid %r), its link is stored %s",
-                item.title, item.guid, f"with guid {stored_guid!r}" if stored_guid else "without a guid",
+                "dedup: skipped %r (%s), its link is stored %s",
+                item.title, _guid_words(item.guid), _guid_words(stored_guid),
             )
         else:
             log.debug("dedup: %r is stored already, by its link", item.title)
