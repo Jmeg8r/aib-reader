@@ -227,6 +227,7 @@ _ATOM = b'xmlns:atom="http://www.w3.org/2005/Atom"'
 _LOGIN_NAMING_ATOM = b"<html " + _ATOM + b"><body>Log in</body></html>"
 _SITEMAP_NAMING_ATOM = b"<!-- <rss> --><urlset " + _ATOM + b"><url/></urlset>"
 _RDF_DATA = b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>'
+_RDF_CHANNEL = _RDF_DATA.replace(b"/>", b'><tv:channel xmlns:tv="urn:tv"/></rdf:RDF>')
 _OTHER_FEED = b'<x:feed xmlns:x="urn:catalog"/>'
 _CATALOG = b'<feed xmlns="urn:catalog"><error>Login required</error></feed>'
 _BARE_FEED = b"<feed><error>Login required</error></feed>"
@@ -243,7 +244,8 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
 
 
 @pytest.mark.parametrize("body", [
-    _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, _RDF_DATA, _OTHER_FEED,
+    _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, _RDF_DATA, _RDF_CHANNEL,
+    _OTHER_FEED,
     _CATALOG, _BARE_FEED, _RSS_ERROR, _BLANK_ENTRY,
     b"", b"Service unavailable",
 ])
@@ -343,7 +345,7 @@ def test_a_feed_gets_a_minute_or_its_longer_read_timeout() -> None:
 
 @pytest.mark.parametrize("end", [b"</channel>", b""])  # without it, the XML is malformed
 @pytest.mark.parametrize("story", [
-    b"<title>A</title><link>https://example.com/a</link>", b"<guid>a-1</guid>",
+    b"<title>A</title><link>https://example.com/a</link>", b'<guid isPermaLink="false">a-1</guid>',
     b"<description>A</description>",
 ])
 async def test_stories_are_kept_when_the_page_names_no_format(end: bytes, story: bytes) -> None:
