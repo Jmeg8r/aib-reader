@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -155,20 +156,37 @@ def test_shared_entry_is_not_stored_again_when_a_second_feed_has_it_alone(feeds:
     assert _guids(feeds.poll([V1, V2], [V1])) == ["tag:v1", "tag:v2"]
 
 
-def test_a_poll_that_stores_the_entry_first_is_noticed(feeds: Feeds, monkeypatch: pytest.MonkeyPatch):
-    """Another poll stores the entry after this one has checked for it and before it inserts."""
-    feeds.poll([("old", "https://log.example.com/old", "Something else")])
-    real, pending = api_mod._is_repeat, [True]
+def _start_poll_after_pool_is_read(feeds: Feeds, monkeypatch: pytest.MonkeyPatch, log: list[Entry]) -> threading.Thread:
+    """Arrange a second poll, of ``log``, on its own connection. It starts once the next
+    poll has read the titles it compares with, and gets a moment to finish before that poll
+    goes on. When the store makes it wait instead, it runs afterwards."""
+    real = sqlite_mod.SqliteStore.recent_items_for_feed_categories
+    second = threading.Thread(target=feeds.poll, args=(log,))
 
-    def other_poll_first(item: Item, earlier: Item) -> bool:
-        if pending:
-            pending.clear()
-            feeds.poll([V1, V2])
-        return real(item, earlier)
+    def read_pool(self: sqlite_mod.SqliteStore, *args: Any, **kw: Any) -> list[Item]:
+        pool = real(self, *args, **kw)
+        if second.ident is None:
+            second.start()
+            second.join(timeout=0.3)
+        return pool
 
-    monkeypatch.setattr(api_mod, "_is_repeat", other_poll_first)
-    assert _guids(feeds.poll([V1])) == ["old", "tag:v1", "tag:v2"]
-    assert not pending
+    monkeypatch.setattr(sqlite_mod.SqliteStore, "recent_items_for_feed_categories", read_pool)
+    return second
+
+
+def test_two_polls_at_once_store_an_entry_once(feeds: Feeds, monkeypatch: pytest.MonkeyPatch):
+    second = _start_poll_after_pool_is_read(feeds, monkeypatch, [V1, V2])
+    feeds.poll([V1])
+    second.join()
+    assert _guids(fetch_recent_items(since="7d")) == ["tag:v1", "tag:v2"]
+
+
+def test_two_polls_at_once_still_hide_a_repeated_title(feeds: Feeds, monkeypatch: pytest.MonkeyPatch):
+    a, b = ("a", PAGE, "Service update"), ("b", PAGE, "Service update")
+    second = _start_poll_after_pool_is_read(feeds, monkeypatch, [a])
+    feeds.poll([a, b])
+    second.join()
+    assert _guids(fetch_recent_items(since="7d")) == ["a"]
 
 
 def test_skip_log_does_not_name_a_link_that_is_not_stored(
@@ -177,9 +195,10 @@ def test_skip_log_does_not_name_a_link_that_is_not_stored(
     """An entry with no link gets its id from the guid, and a guid can look like a link."""
     feeds.poll([(PAGE, "", "No link here")])
     monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
-    with caplog.at_level("INFO", logger="aib_reader.api"):
+    with caplog.at_level("DEBUG", logger="aib_reader.api"):
         feeds.poll([("x", PAGE, "A link this time")])
-    assert not any("stored with guid" in m for m in caplog.messages)
+    about_it = [m for m in caplog.messages if "A link this time" in m]
+    assert about_it and not any("stored already" in m or "stored with guid" in m for m in about_it)
 
 
 def test_shared_link_entries_with_the_same_title_are_both_stored_and_one_is_shown(feeds: Feeds, tmp_path: Path):
