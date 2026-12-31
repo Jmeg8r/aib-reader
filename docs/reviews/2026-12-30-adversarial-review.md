@@ -45,12 +45,16 @@ This document describes `main` at `c232d7b`. Since then:
   `main` is no longer identical to `c232d7b`.
 - **Finding 20 is partly closed.** PR 10 added tests for validator retention across a
   304 and for a malformed URL in a batch, at the fetcher and `poll_feeds` levels. The fix
-  for finding 1 added tests for unrelated titles that a subset match wrongly joined. Still
-  untested: entries that share a link.
+  for finding 1 added tests for unrelated titles that a subset match wrongly joined, and
+  the fix for finding 2 added tests for entries that share a link.
 - **Finding 1 is fixed for new items** (Linear ASTGL-224), and **finding 3's missing read
   option is built** (forge PR 14, Linear ASTGL-219). Each finding's own section has the
   details.
-- **Everything else stands.** Findings 2, 5 and 7 to 19 are not fixed, and
+- **Finding 2 is fixed for entries listed together in one fetch** (Linear ASTGL-226). Its
+  section says what can still be missed.
+- **Finding 19 is partly closed.** The fix for finding 2 stores each feed's items in one
+  transaction, so a poll no longer commits once per item. The rest of finding 19 stands.
+- **Everything else stands.** Findings 5 and 7 to 18 are not fixed, and
   `aib-reader doctor` still exits 1 with dead feeds.
 
 ## Status at review time
@@ -127,6 +131,14 @@ links all canonicalize to one URL (release notes, status pages, some podcasts).
 
 Fix direction: when a feed supplies a guid, key on feed id plus guid; keep the canonical
 URL for cross-feed matching only.
+
+**Fixed for entries listed together** in `docs/changes/2026-12-30-shared-link-entries/`. The
+rule built there differs from the direction above: only entries of one fetch that share a
+link and have different guids get an id made from both. In one fetch of the live
+feeds, keying every item on feed and guid would have stored 502 entries where 46 were
+missing. An entry that is alone on its link in a fetch is still skipped when that link is
+stored, since it may be a revised story. The skip is now logged when its own feed stored the
+link under another guid.
 
 ### 3. Processed cursors are written and never read (repro G)
 

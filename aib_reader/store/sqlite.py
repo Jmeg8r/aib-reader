@@ -14,6 +14,8 @@ survivor and are excluded from every query, so consumers only ever see (and
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -103,6 +105,11 @@ _SURVIVOR_PREDICATE = "(items.canonical_item_id IS NULL OR items.canonical_item_
 _ITEM_TIME = "MIN(COALESCE(items.published_at, items.fetched_at), items.fetched_at)"
 
 
+# WHY: ``item_batch`` holds the write lock while it compares titles, which takes seconds for a
+# feed with thousands of new entries. Python's default wait is 5 s, after which a write fails.
+_LOCK_WAIT_SECONDS = 60
+
+
 def _iso(dt: datetime | None) -> str | None:
     """Serialize a datetime to ISO-8601 UTC, or None."""
     if dt is None:
@@ -126,12 +133,13 @@ class SqliteStore:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
         self._conn: sqlite3.Connection | None = None
+        self._in_batch = False
 
     def connect(self) -> sqlite3.Connection:
         """Open (once) the SQLite connection, creating the parent dir."""
         if self._conn is None:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(self.db_path)
+            conn = sqlite3.connect(self.db_path, timeout=_LOCK_WAIT_SECONDS)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA journal_mode = WAL")
@@ -183,7 +191,7 @@ class SqliteStore:
                 (feed.id, feed.url, feed.title, feed.site_url, int(feed.active), now),
             )
             self._set_feed_categories(conn, feed.id, feed.categories)
-        conn.commit()
+        self._commit_unless_in_batch()
         log.info("upsert_feeds: reconciled %d feeds", len(feeds))
 
     def _set_feed_categories(self, conn: sqlite3.Connection, feed_id: str, categories: list[str]) -> None:
@@ -229,7 +237,7 @@ class SqliteStore:
     def deactivate_feed(self, feed_id: str) -> None:
         conn = self.connect()
         conn.execute("UPDATE feeds SET active = 0 WHERE id = ?", (feed_id,))
-        conn.commit()
+        self._commit_unless_in_batch()
         log.info("deactivated feed %s", feed_id)
 
     def delete_feed(self, feed_id: str) -> None:
@@ -252,28 +260,28 @@ class SqliteStore:
         first, so the repoint never reads its own partial writes.
         """
         conn = self.connect()
-        # Impacted duplicates: rows in OTHER feeds whose survivor lives in this feed.
-        impacted = conn.execute(
-            """
-            SELECT id, canonical_item_id FROM items
-            WHERE feed_id != ?
-              AND canonical_item_id IN (SELECT id FROM items WHERE feed_id = ?)
-            """,
-            (feed_id, feed_id),
-        ).fetchall()
-        # Group by dying survivor; elect the min-id member as the cluster's new
-        # survivor and repoint every member (incl. itself) to it.
-        clusters: dict[str, list[str]] = {}
-        for row in impacted:
-            clusters.setdefault(row["canonical_item_id"], []).append(row["id"])
-        for member_ids in clusters.values():
-            replacement = min(member_ids)
-            conn.executemany(
-                "UPDATE items SET canonical_item_id = ? WHERE id = ?",
-                [(replacement, item_id) for item_id in member_ids],
-            )
-        conn.execute("DELETE FROM feeds WHERE id = ?", (feed_id,))
-        conn.commit()
+        with self.item_batch():  # no item may gain a survivor in this feed after the read
+            # Impacted duplicates: rows in OTHER feeds whose survivor lives in this feed.
+            impacted = conn.execute(
+                """
+                SELECT id, canonical_item_id FROM items
+                WHERE feed_id != ?
+                  AND canonical_item_id IN (SELECT id FROM items WHERE feed_id = ?)
+                """,
+                (feed_id, feed_id),
+            ).fetchall()
+            # Group by dying survivor; elect the min-id member as the cluster's new
+            # survivor and repoint every member (incl. itself) to it.
+            clusters: dict[str, list[str]] = {}
+            for row in impacted:
+                clusters.setdefault(row["canonical_item_id"], []).append(row["id"])
+            for member_ids in clusters.values():
+                replacement = min(member_ids)
+                conn.executemany(
+                    "UPDATE items SET canonical_item_id = ? WHERE id = ?",
+                    [(replacement, item_id) for item_id in member_ids],
+                )
+            conn.execute("DELETE FROM feeds WHERE id = ?", (feed_id,))
         log.info("delete_feed: hard-deleted feed %s (items cascade-deleted)", feed_id)
 
     def record_fetch_success(
@@ -299,7 +307,7 @@ class SqliteStore:
             """,
             (_iso(fetched_at), status, etag, modified, feed_id),
         )
-        conn.commit()
+        self._commit_unless_in_batch()
 
     def record_fetch_failure(self, feed_id: str, *, status: int | None, error: str) -> None:
         conn = self.connect()
@@ -313,7 +321,7 @@ class SqliteStore:
             """,
             (status, error, feed_id),
         )
-        conn.commit()
+        self._commit_unless_in_batch()
         log.warning("feed %s fetch failed (status=%s): %s", feed_id, status, error)
 
     def feed_health(self) -> list[dict]:
@@ -333,6 +341,30 @@ class SqliteStore:
         return [dict(r) for r in rows]
 
     # --- items ---------------------------------------------------------------
+
+    @contextmanager
+    def item_batch(self) -> Iterator[None]:
+        """Run the block as one write transaction. No other connection can write until it
+        ends or see its changes before then, and an exception undoes them all. The store's
+        other write methods leave the commit to the batch; ``init_schema`` does not, so do
+        not call it inside one. A batch opened inside another is part of the outer one."""
+        if self._in_batch:
+            yield
+            return
+        conn = self.connect()
+        conn.execute("BEGIN IMMEDIATE")
+        self._in_batch = True
+        try:
+            yield
+            conn.commit()
+        finally:
+            self._in_batch = False
+            if conn.in_transaction:
+                conn.rollback()
+
+    def _commit_unless_in_batch(self) -> None:
+        if not self._in_batch:
+            self.connect().commit()
 
     def add_item(self, item: Item) -> str:
         """Insert an item (post-dedup). Returns the stable surrogate id.
@@ -367,12 +399,17 @@ class SqliteStore:
                 canonical_item_id,
             ),
         )
-        conn.commit()
+        self._commit_unless_in_batch()
         return item.id
 
     def item_exists(self, item_id: str) -> bool:
         conn = self.connect()
         return conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone() is not None
+
+    def entries_with_link(self, canonical_url: str) -> list[tuple[str, str | None]]:
+        """The feed id and guid of every stored item with this canonical link."""
+        rows = self.connect().execute("SELECT feed_id, guid FROM items WHERE canonical_url = ?", (canonical_url,))
+        return [(r["feed_id"], r["guid"]) for r in rows]
 
     def assign_survivor(self, dup_id: str, survivor_id: str) -> None:
         """Point a fuzzy-duplicate row at its survivor, removing it from queries."""
@@ -380,7 +417,7 @@ class SqliteStore:
             return
         conn = self.connect()
         conn.execute("UPDATE items SET canonical_item_id = ? WHERE id = ?", (survivor_id, dup_id))
-        conn.commit()
+        self._commit_unless_in_batch()
         log.debug("dedup: item %s -> survivor %s", dup_id, survivor_id)
 
     def recent_items_for_feed_categories(
@@ -521,6 +558,6 @@ class SqliteStore:
                 (consumer, item_id, now),
             )
             written += cur.rowcount
-        conn.commit()
+        self._commit_unless_in_batch()
         log.info("mark_processed: %d new cursor rows for consumer=%s", written, consumer)
         return written

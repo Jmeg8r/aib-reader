@@ -20,7 +20,7 @@ import httpx
 
 from aib_reader._logging import get_logger
 from aib_reader._time import now_utc
-from aib_reader.dedup import canonical_url, content_hash, item_surrogate_id
+from aib_reader.dedup import canonical_url, content_hash, item_surrogate_id, shared_link_item_id
 from aib_reader.models import Feed, Item
 
 log = get_logger(__name__)
@@ -177,6 +177,23 @@ def _entry_to_item(entry: feedparser.FeedParserDict, feed: Feed, fetched_at: dat
     )
 
 
+def _separate_shared_links(items: list[Item]) -> None:
+    """Give each entry its own id (``shared_link_item_id``) when entries of this fetch have
+    the same canonical link and different guids. Every other entry keeps its id, and so
+    does an entry with no guid.
+
+    WHY only within one fetch: some feeds change the guid when they revise a story, so a
+    new guid on a link stored earlier may be the same story. Entries listed side by side
+    are taken to be different ones."""
+    guids: dict[str, set[str]] = {}
+    for it in items:
+        if it.canonical_url and it.guid:
+            guids.setdefault(it.canonical_url, set()).add(it.guid)
+    for it in items:
+        if it.canonical_url and it.guid and len(guids[it.canonical_url]) > 1:
+            it.id = shared_link_item_id(it.canonical_url, it.guid)
+
+
 class HttpxFetcher:
     """Bounded-async httpx fetcher with conditional GET and per-feed isolation."""
 
@@ -266,6 +283,7 @@ class HttpxFetcher:
                                error=f"unparseable: {reason}")
 
         items = [_entry_to_item(e, feed, fetched_at) for e in parsed.entries]
+        _separate_shared_links(items)
         log.info("fetched %s: %d entries (status %d)", feed.title or feed.url, len(items), resp.status_code)
         return FetchResult(
             feed_id=feed.id,

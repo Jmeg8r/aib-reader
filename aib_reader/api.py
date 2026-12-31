@@ -18,7 +18,7 @@ from datetime import timedelta
 from aib_reader._logging import get_logger
 from aib_reader._time import now_utc, to_utc
 from aib_reader.config import Config, load_config
-from aib_reader.dedup import is_same_story, is_same_title
+from aib_reader.dedup import is_same_story, is_same_title, shared_link_item_id
 from aib_reader.fetcher import FetchResult, HttpxFetcher
 from aib_reader.models import Feed, Item
 from aib_reader.store.sqlite import SqliteStore
@@ -83,9 +83,43 @@ def _is_repeat(item: Item, earlier: Item) -> bool:
     return gap <= timedelta(hours=_SAME_FEED_REPEAT_HOURS)
 
 
+def _guid_words(guid: str | None) -> str:
+    return f"with guid {guid!r}" if guid else "without a guid"
+
+
+def _already_stored(store: SqliteStore, item: Item) -> bool:
+    """True when ``item`` must not be stored: it is stored already, or its link is and
+    nothing shows that this is another entry.
+
+    The same link and guid is the same entry, in any feed and whichever id it was given.
+    An entry with a ``shared_link_item_id`` was listed beside others with its link, so only
+    that match counts. Any other entry is one item with whatever is stored for its link."""
+    stored = store.entries_with_link(item.canonical_url) if item.canonical_url else []
+    if item.guid and any(guid == item.guid for _, guid in stored):
+        log.debug("dedup: %r (guid %r) is stored already", item.title, item.guid)
+        return True
+    shared = bool(item.canonical_url and item.guid) and item.id == shared_link_item_id(item.canonical_url, item.guid)
+    if stored and not shared:
+        own_guids = [guid for feed_id, guid in stored if feed_id == item.feed_id]
+        if own_guids and item.guid not in own_guids:
+            stored_guid = next((guid for guid in own_guids if guid), None)
+            log.info(
+                "dedup: skipped %r (%s), its link is stored %s",
+                item.title, _guid_words(item.guid), _guid_words(stored_guid),
+            )
+        else:
+            log.debug("dedup: %r is stored already, by its link", item.title)
+        return True
+    if store.item_exists(item.id):
+        log.debug("dedup: skipped %r, its id %s is taken", item.title, item.id)
+        return True
+    return False
+
+
 def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
-    """Insert items, applying exact (id-collision) and title (``_is_repeat``) dedup.
-    Returns the count of genuinely new survivor rows.
+    """Insert items, applying exact (``_already_stored``) and title (``_is_repeat``) dedup.
+    Returns the count of genuinely new survivor rows. ``poll_feeds`` runs it in a
+    ``store.item_batch``, so that no other poll stores anything between a check and the insert that relies on it.
 
     Titles are compared with a pool of survivors, and the first match wins. The pool starts
     with stored ones, as ``recent_items_for_feed_categories`` picks them: from feeds sharing
@@ -96,8 +130,8 @@ def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
     since = now_utc() - timedelta(days=_FUZZY_WINDOW_DAYS)
     candidates = store.recent_items_for_feed_categories(feed.categories, since=since)
     for item in items:
-        if store.item_exists(item.id):
-            continue  # exact duplicate (same canonical_url/guid/content)
+        if _already_stored(store, item):
+            continue
         survivor = next((c for c in candidates if _is_repeat(item, c)), None)
         store.add_item(item)
         if survivor is not None:
@@ -156,7 +190,8 @@ def poll_feeds(categories: list[str] | None = None) -> PollSummary:
         if not result.not_modified:
             is_first = feed.last_fetched_at is None
             items = _flood_cap(result.items, is_first_fetch=is_first, horizon_days=cfg.first_fetch_horizon_days)
-            new_items += _store_with_dedup(store, feed, items)
+            with store.item_batch():
+                new_items += _store_with_dedup(store, feed, items)
         store.record_fetch_success(
             feed.id,
             status=result.status,

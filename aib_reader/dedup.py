@@ -178,6 +178,8 @@ def item_surrogate_id(
     no extra query. Fuzzy ("same story", different URL) duplicates get their own
     id and instead point ``canonical_item_id`` at the survivor.
 
+    The fetcher replaces this id for some entries: see ``shared_link_item_id``.
+
     Raises ValueError if no identity is available — an item with no url, guid, or
     content is not addressable and must not be silently dropped.
     """
@@ -185,3 +187,9 @@ def item_surrogate_id(
     if not basis:
         raise ValueError("item_surrogate_id: need at least one of canonical_url, guid, content_hash")
     return hashlib.sha256(basis.encode("utf-8")).hexdigest()[:16]
+
+
+def shared_link_item_id(canonical_url_value: str, guid: str) -> str:
+    """Stable 16-hex id made from the link and the guid together, for entries the link alone
+    cannot tell apart. ``fetcher._separate_shared_links`` decides which entries get it."""
+    return hashlib.sha256(f"{canonical_url_value}\u0000{guid}".encode()).hexdigest()[:16]

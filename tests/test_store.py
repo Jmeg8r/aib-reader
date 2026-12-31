@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -334,3 +335,66 @@ def test_a_story_without_a_publish_date_still_sorts_by_when_it_was_fetched(store
     store.add_item(early.model_copy(update={"fetched_at": NOW - timedelta(hours=2)}))
     expected = ["undated", "dated", "undated early"]
     assert _ids(store.recent_items(since=SINCE, limit=50)) == expected
+
+
+# --- write transactions ---------------------------------------------------------
+
+
+def test_item_batch_undoes_everything_on_an_exception(store: SqliteStore) -> None:
+    store.upsert_feeds([Feed(id="f1", url="https://e.com/rss", categories=["AI World"])])
+    with pytest.raises(RuntimeError), store.item_batch():
+        store.add_item(_item("i1", "f1", "Half done"))
+        store.mark_processed(["i1"], consumer="c")
+        store.record_fetch_failure("f1", status=500, error="x")
+        raise RuntimeError("stop")
+    assert not store.item_exists("i1")
+    assert store.connect().execute("SELECT COUNT(*) FROM processed_items").fetchone()[0] == 0
+    assert store.feed_health()[0]["consecutive_failures"] == 0
+    store.add_item(_item("i2", "f1", "After"))  # commits by itself again
+    assert not store.connect().in_transaction
+
+
+def test_a_writer_waits_sixty_seconds_for_the_lock(store: SqliteStore) -> None:
+    """SQLite's Python default is 5 s, which a feed with thousands of new entries can exceed."""
+    assert store.connect().execute("PRAGMA busy_timeout").fetchone()[0] == 60_000
+
+
+def test_item_hidden_behind_a_feed_while_it_is_deleted_stays_visible(store: SqliteStore) -> None:
+    """Another connection hides an item behind the feed's item after the deletion has looked
+    for such items and before it deletes."""
+    store.upsert_feeds([Feed(id=f, url=f"https://{f}.com/rss", categories=["AI World"]) for f in ("f1", "f2")])
+    store.add_item(_item("first", "f1", "Same story"))
+
+    def hide_behind_first() -> None:
+        other = SqliteStore(store.db_path)
+        with other.item_batch():
+            other.add_item(_item("repeat", "f2", "Same story"))
+            if other.item_exists("first"):
+                other.assign_survivor("repeat", "first")
+        other.close()
+
+    pool = ThreadPoolExecutor(max_workers=1)
+    hiding: list[Future[None]] = []
+    locked_at_read: list[bool] = []
+
+    def before_statement(sql: str) -> None:
+        if sql.lstrip().startswith("SELECT id, canonical_item_id"):
+            locked_at_read.append(store.connect().in_transaction)
+        if sql.startswith("DELETE FROM feeds") and not hiding:
+            hiding.append(pool.submit(hide_behind_first))
+            wait(hiding, timeout=0.3)
+
+    store.connect().set_trace_callback(before_statement)
+    store.delete_feed("f1")
+    pool.shutdown()
+    hiding[0].result()
+    assert locked_at_read == [True]
+    assert [it.id for it in store.recent_items(since=SINCE, limit=10)] == ["repeat"]
+
+
+def test_delete_feed_inside_a_batch_is_undone_with_it(store: SqliteStore) -> None:
+    store.upsert_feeds([Feed(id="f1", url="https://e.com/rss", categories=["AI World"])])
+    with pytest.raises(RuntimeError), store.item_batch():
+        store.delete_feed("f1")
+        raise RuntimeError("stop")
+    assert [f.id for f in store.list_feeds()] == ["f1"]

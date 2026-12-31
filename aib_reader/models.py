@@ -36,7 +36,8 @@ class Item(BaseModel):
     """A single feed entry (event), post-dedup.
 
     ``id`` is a STABLE surrogate = the dedup survivor's ``canonical_item_id``
-    (deterministic hash of canonical_url, falling back to guid, then content_hash).
+    (deterministic hash of canonical_url, falling back to guid, then content_hash.
+    ``fetcher._separate_shared_links`` says which entries get a different one).
     It is NOT a SQLite rowid and it survives re-ingest. Marks/queries key on it.
     """
 
