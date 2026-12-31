@@ -23,7 +23,8 @@ linear: ASTGL-226
 5. `sqlite.py` and `api.py`: before storing, look at every row with the entry's link
    (`api._already_stored` holds the rule). Each feed's items are checked and stored in one write
    transaction, so nothing another poll stores can come between a check and the insert that
-   relies on it. Which stored titles are compared does not change.
+   relies on it. Which stored titles are compared does not change. Removing a feed is one write
+   transaction too, so no item can end up hidden behind an item that is being deleted.
 6. `api.py`: log an entry skipped because its feed has the link under another guid.
 7. Replay on a copy of the live store and compare with the intent.
 8. Run every row of `evals.md`. Push, open a forge pull request, Codex review, merge.

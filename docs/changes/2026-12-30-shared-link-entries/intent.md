@@ -32,8 +32,8 @@ public API.
 ## Problem
 Finding 2 of `docs/reviews/2026-12-30-adversarial-review.md`; James said "Start finding 2".
 
-An item's id comes from its link alone, after tracking parameters and the part after `#` are
-removed (a link with no host keeps its `#` part). When several entries of a feed point at one
+An item's id comes from its link alone, as `dedup.canonical_url` normalizes it. For the links
+measured below, that removes tracking parameters and the part after `#`. When several entries of a feed point at one
 page, the first is stored and the others are dropped as exact duplicates, with no log line. They never reach the database.
 
 Measured on 2026-12-30 by fetching all 296 active feeds once and comparing with the live store,
@@ -56,8 +56,9 @@ The 91 feeds that did not answer could not be measured.
   says so.
 
 ## Affected users and systems
-`aib-pipeline` and the MCP consumers will see the entries they were missing. A missing
-entry is added when a fetch lists it with another entry of its page that has a different guid.
+`aib-pipeline` and the MCP consumers. A missing entry is stored when a fetch lists it with another
+entry of its page that has a different guid. Queries then treat it like any other item: the title
+rules, the time window, the category and processed marks can each leave it out.
 
 ## Constraints
 - No schema change, no change to a public function's arguments, no `mcp` import in the
