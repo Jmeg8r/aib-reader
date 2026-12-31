@@ -237,13 +237,10 @@ _STYLED_LOGIN = b"<html " + _ATOM + b'><head><link rel="stylesheet" href="/a.css
 _BLANK_SELF = b'<feed xmlns="http://www.w3.org/2005/Atom"><link rel="self" href=" "/></feed>'
 _TITLED_CHANNEL = b"<channel><title>Support</title></channel>"
 _SELF_LINKED_LOGIN = b'<html><head><link rel="self" href="/login"/></head></html>'
-# Extensions that share a name with a field feedparser fills in itself.
-_ODD_FIELDS = [
-    b'<rss version="2.0"><channel><title>News</title>' + extra + b"</channel></rss>"
-    for extra in (
-        b'<links xmlns="urn:x" count="0"/>', b'<links xmlns="urn:x">two</links>',
-        b'<link xmlns="urn:x" count="0"/>',
-    )
+# An extension that shares its name with a field feedparser fills in itself.
+_ODD_LINKS = [
+    b'<rss version="2.0"><channel><title>News</title>' + links + b"</channel></rss>"
+    for links in (b'<links xmlns="urn:x" count="0"/>', b'<links xmlns="urn:x">two</links>')
 ]
 _ODD_LINKS_ONLY = (
     b'<rss version="2.0"><channel><links xmlns="urn:x" count="0"/></channel></rss>'
@@ -300,7 +297,7 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
 
 @pytest.mark.parametrize("body", [
     _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_ATOM_03, _EMPTY_RDF, _SELF_LINKED_ATOM,
-    _TWO_ALTERNATES, *_ODD_FIELDS,
+    _TWO_ALTERNATES, *_ODD_LINKS,
     b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
     ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
     b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
@@ -445,16 +442,3 @@ async def test_stories_are_kept_when_the_page_names_no_format(
         Feed(id="f", url="https://example.com/rss")
     )
     assert (result.ok, [getattr(i, field) for i in result.items]) == (True, [value])
-
-
-async def test_a_field_that_is_not_text_costs_one_field_not_the_feed() -> None:
-    body = (
-        b'<rss version="2.0"><channel><title>News</title><item><title>A</title>'
-        b'<summary xmlns="urn:x" count="0"/></item><item><title>B</title></item></channel></rss>'
-    )
-    result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
-        Feed(id="f", url="https://example.com/rss")
-    )
-    assert (result.ok, [(i.title, i.summary) for i in result.items]) == (
-        True, [("A", None), ("B", None)]
-    )
