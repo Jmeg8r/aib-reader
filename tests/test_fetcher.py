@@ -5,6 +5,7 @@ All network is faked via httpx.MockTransport — no real requests."""
 from __future__ import annotations
 
 import asyncio
+import itertools
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -173,7 +174,11 @@ async def test_malformed_url_is_isolated_in_batch(bad_url):
 
 
 @pytest.mark.asyncio
-async def test_unexpected_error_in_one_feed_is_isolated():
+async def test_unexpected_error_in_one_feed_is_isolated(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("aib_reader.fetcher.log.parent.propagate", True)
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "boom.example.com":
             raise RuntimeError("transport exploded")
@@ -181,12 +186,14 @@ async def test_unexpected_error_in_one_feed_is_isolated():
 
     fetcher = _fetcher(handler)
     feeds = [
-        Feed(id="boom", url="https://boom.example.com/rss"),
+        Feed(id="boom", url="https://boom.example.com/rss?key=SECRET"),
         Feed(id="good", url="https://good.example.com/rss"),
     ]
     results = {r.feed_id: r for r in await fetcher.fetch_many(feeds)}
     assert results["boom"].ok is False
     assert "RuntimeError" in results["boom"].error
+    assert "feed boom" in caplog.text
+    assert "SECRET" not in caplog.text
     assert results["good"].ok is True
     assert len(results["good"].items) == 2
 
@@ -242,6 +249,7 @@ _ODD_LINKS = [
     b'<rss version="2.0"><channel><title>News</title>' + links + b"</channel></rss>"
     for links in (b'<links xmlns="urn:x" count="0"/>', b'<links xmlns="urn:x">two</links>')
 ]
+_PIECE_SECONDS = 0.04  # below every read timeout used here, so no single read is late
 _ODD_LINKS_ONLY = (
     b'<rss version="2.0"><channel><links xmlns="urn:x" count="0"/></channel></rss>'
 )
@@ -250,6 +258,9 @@ _TWO_ALTERNATES = (
     b'<link rel="alternate" hreflang="en" href="https://example.com/news"/>'
     b'<link rel="alternate" hreflang="fr" href=""/></feed>'
 )
+_ATOM_WITH_ID = b'<feed xmlns="http://www.w3.org/2005/Atom"><title/><id>urn:example:news</id></feed>'
+_ATOM_WITH_WEB_ID = _ATOM_WITH_ID.replace(b"urn:example:news", b"https://example.com/news")
+_RSS_BLANK_ENTRY = b'<rss version="2.0"><channel><item/></channel></rss>'
 _CUT_OFF_RSS = b'<rss version="2.0"><channel><title>News</title>'
 # feedparser opens a file when it is given a name in place of a document.
 _FILE_NAME = str(FIXTURES / "clean.xml").encode()
@@ -278,7 +289,7 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
     _CATALOG, _BARE_FEED, _RSS_ERROR, _BLANK_ENTRY,
     _RDF_CHANNEL_NAMING_ATOM, _INVENTORY, _NESTED, _BLANK_LINK, _LINKED_LOGIN,
     _CUT_OFF_RSS, _FILE_NAME, _STYLED_LOGIN, _BLANK_SELF, _TITLED_CHANNEL,
-    _SELF_LINKED_LOGIN, _ODD_LINKS_ONLY,
+    _SELF_LINKED_LOGIN, _ODD_LINKS_ONLY, _RSS_BLANK_ENTRY,
     b"", b"Service unavailable",
 ])
 async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
@@ -297,7 +308,7 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
 
 @pytest.mark.parametrize("body", [
     _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_ATOM_03, _EMPTY_RDF, _SELF_LINKED_ATOM,
-    _TWO_ALTERNATES, *_ODD_LINKS,
+    _TWO_ALTERNATES, *_ODD_LINKS, _ATOM_WITH_ID, _ATOM_WITH_WEB_ID,
     b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
     ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
     b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
@@ -308,6 +319,38 @@ async def test_a_real_feed_with_no_entries_is_still_read(body: bytes) -> None:
     fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers={"ETag": "x"}))
     result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
     assert (result.ok, result.items, result.etag) == (True, [], "x")
+
+
+# Elements that can leave feedparser's title, link and links as text, a mapping, a list or nothing.
+_ODD_PARTS = [
+    b"<title/>", b'<links xmlns="urn:x" count="0"/>', b'<links xmlns="urn:x">two</links>',
+    b'<link xmlns="urn:x" count="0"/>', b'<link rel="stylesheet" href="/a.css"/>',
+]
+_OWN_PARTS = [
+    b"<title>News</title>", b"<id>urn:example:news</id>",
+    b'<link rel="self" href="https://example.com/news"/>',
+    b'<link rel="alternate" href="https://example.com/"/>',
+]
+
+
+@pytest.mark.parametrize("own", [*_OWN_PARTS, b""])
+async def test_odd_elements_in_any_order_never_break_the_check(own: bytes) -> None:
+    """With a title, an id or a link of its own the feed is read. With none, it is not."""
+    bodies: list[bytes] = []
+    fetcher = _fetcher(lambda r: httpx.Response(200, content=bodies[-1]))
+    wrong = []
+    for odd in itertools.permutations(_ODD_PARTS, 3):
+        for place in range(4):
+            after = odd[place:]
+            if own.startswith(b"<link ") and any(part.startswith(b"<links") for part in after):
+                continue  # feedparser then keeps neither, a limit the plan states
+            inside = b"".join([*odd[:place], own, *after])
+            bodies.append(b'<feed xmlns="http://www.w3.org/2005/Atom">' + inside + b"</feed>")
+            result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+            if result.ok is not bool(own):
+                wrong.append(inside)
+    assert wrong == []
+    assert len(bodies) > 50
 
 
 class _Trickle(httpx.AsyncByteStream):
@@ -322,22 +365,29 @@ class _Trickle(httpx.AsyncByteStream):
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
         for _ in range(self.pieces):
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(_PIECE_SECONDS)
             yield b" "
         yield _EMPTY_RSS
 
 
-@pytest.mark.parametrize(("limit", "read_timeout"), [(1.0, 0.05), (0.05, 1.0)])
+@pytest.mark.parametrize(("limit", "read_timeout"), [(1.0, 0.1), (0.1, 1.0)])
 async def test_a_slow_feed_has_the_longer_of_the_two_limits(
     monkeypatch: pytest.MonkeyPatch, limit: float, read_timeout: float
 ) -> None:
     monkeypatch.setattr("aib_reader.fetcher.FEED_DEADLINE_SECONDS", limit)
-    transport = httpx.MockTransport(lambda r: httpx.Response(200, stream=_Trickle(pieces=4)))
+    asked: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, stream=_Trickle(pieces=5))
+
+    transport = httpx.MockTransport(handler)
     fetcher = HttpxFetcher(
         user_agent="test/1.0", timeout=read_timeout, concurrency=1, transport=transport
     )
     result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
     assert result.ok, result.error
+    assert asked == [read_timeout]
 
 
 @pytest.mark.parametrize(("limit", "read_timeout"), [(0.3, 0.2), (0.2, 0.3)])
@@ -418,12 +468,16 @@ async def test_a_late_answer_is_kept_when_it_beats_the_cancellation(
     assert (await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))).ok
 
 
-async def test_one_story_is_enough_among_blank_entries() -> None:
-    body = b"<channel><item/><item><title>News</title></item></channel>"
+@pytest.mark.parametrize("body", [
+    b"<channel><item/><item><title>News</title></item></channel>",
+    b"<channel><item><title>News</title></item><item/></channel>",
+])
+async def test_one_story_is_enough_among_blank_entries(body: bytes) -> None:
     result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
         Feed(id="f", url="https://example.com/rss")
     )
     assert result.ok, result.error
+    assert "News" in [item.title for item in result.items]
 
 
 @pytest.mark.parametrize("end", [b"</channel>", b""])  # without it, the XML is malformed
