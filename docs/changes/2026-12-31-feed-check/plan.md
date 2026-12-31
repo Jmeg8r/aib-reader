@@ -10,8 +10,8 @@ linear: ASTGL-234
 ## Design
 Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the exact behavior.
 
-- **A page that is not a feed (E1, E2).** When feedparser finds no entries and the outermost element
-  is not `rss`, `feed` or `RDF`, the result is a failed feed.
+- **A page that is not a feed (E1, E2).** When feedparser finds no entries, the page counts as a
+  feed only if feedparser names a format and the outermost element is `rss`, `feed` or `RDF`.
 - **A feed that never finishes (E3).** The request is cancelled after `FEED_DEADLINE_SECONDS`, or
   after the configured read timeout when that is longer.
 
@@ -29,4 +29,4 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
 
 ## Deviations
 - Codex round 1: a login page that only mentions the Atom namespace has a feed format, so the rule
-  looks at the outermost element instead. Both new failures are now logged.
+  looks at the outermost element as well. Both new failures are now logged.
