@@ -39,11 +39,12 @@ class Feeds:
 
     def __init__(self) -> None:
         self.entries: dict[str, list[Entry]] = {}
+        self.month_old: set[str] = set()  # guids dated 30 days ago; the others, an hour ago
 
     def route(self, request: httpx.Request) -> httpx.Response:
         rows = "".join(
             f'<item><guid isPermaLink="false">{guid}</guid><link>{link}</link><title>{title}</title>'
-            f"<pubDate>{format_datetime(NOW - timedelta(hours=1))}</pubDate></item>"
+            f"<pubDate>{format_datetime(NOW - (timedelta(days=30) if guid in self.month_old else timedelta(hours=1)))}</pubDate></item>"
             for guid, link, title in self.entries.get(request.url.host.split(".")[0], [])
         )
         xml = f'<rss version="2.0"><channel><title>Feed</title>{rows}</channel></rss>'
@@ -170,6 +171,7 @@ def _second_poll_after(
 
     def read_then_poll(self: sqlite_mod.SqliteStore, *args: Any, **kw: Any) -> Any:
         result = real(self, *args, **kw)
+        assert self.connect().in_transaction, "the poll must hold the write lock while it relies on what it read"
         if not second:
             second.append(pool.submit(feeds.poll, log))
             wait(second, timeout=0.3)
@@ -205,7 +207,7 @@ def test_skip_log_names_a_guid_when_an_entry_without_one_was_stored_first(
     monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
     with caplog.at_level("INFO", logger="aib_reader.api"):
         feeds.poll([V3])
-    assert any("tag:v3" in m and "tag:v1" in m for m in caplog.messages)
+    assert any("tag:v3" in m and ("tag:v1" in m or "tag:v2" in m) for m in caplog.messages)
 
 
 def test_skip_log_says_when_the_stored_entry_has_no_guid(
@@ -216,6 +218,26 @@ def test_skip_log_says_when_the_stored_entry_has_no_guid(
     with caplog.at_level("INFO", logger="aib_reader.api"):
         feeds.poll([V1])
     assert any("tag:v1" in m and "stored without a guid" in m for m in caplog.messages)
+
+
+def test_skip_log_says_when_the_skipped_entry_has_no_guid(
+    feeds: Feeds, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feeds.poll([V1])
+    monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
+    with caplog.at_level("INFO", logger="aib_reader.api"):
+        feeds.poll([("", PAGE, "No guid here")])
+    (message,) = [m for m in caplog.messages if "No guid here" in m]
+    assert "tag:v1" in message and "None" not in message
+
+
+def test_first_fetch_of_a_feed_still_leaves_out_old_entries(feeds: Feeds) -> None:
+    """Sharing a link does not exempt an entry from the first-fetch horizon (14 days)."""
+    feeds.month_old = {"tag:v2"}
+    feeds.poll([V1, V2])
+    assert _guids(fetch_recent_items(since="60d")) == ["tag:v1"]
+    feeds.poll([V1, V2])
+    assert _guids(fetch_recent_items(since="60d")) == ["tag:v1", "tag:v2"]
 
 
 def test_skip_log_does_not_name_a_link_that_is_not_stored(

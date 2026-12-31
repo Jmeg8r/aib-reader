@@ -375,8 +375,11 @@ def test_item_hidden_behind_a_feed_while_it_is_deleted_stays_visible(store: Sqli
 
     pool = ThreadPoolExecutor(max_workers=1)
     hiding: list[Future[None]] = []
+    locked_at_read: list[bool] = []
 
     def before_statement(sql: str) -> None:
+        if sql.lstrip().startswith("SELECT id, canonical_item_id"):
+            locked_at_read.append(store.connect().in_transaction)
         if sql.startswith("DELETE FROM feeds") and not hiding:
             hiding.append(pool.submit(hide_behind_first))
             wait(hiding, timeout=0.3)
@@ -385,6 +388,7 @@ def test_item_hidden_behind_a_feed_while_it_is_deleted_stays_visible(store: Sqli
     store.delete_feed("f1")
     pool.shutdown()
     hiding[0].result()
+    assert locked_at_read == [True]
     assert [it.id for it in store.recent_items(since=SINCE, limit=10)] == ["repeat"]
 
 
