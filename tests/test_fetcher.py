@@ -232,7 +232,14 @@ _RDF_CHANNEL_NAMING_ATOM = _RDF_CHANNEL.replace(b"<rdf:RDF ", b"<rdf:RDF " + _AT
 _INVENTORY = b'<rss xmlns="urn:inventory"><channel>status</channel></rss>'
 _NESTED = b"<rss><error><channel>support</channel></error></rss>"
 _BLANK_LINK = b'<error><entry><link href=" "/></entry></error>'
-_TITLED_XML = b"<page><title>Log in</title></page>"
+_LINKED_LOGIN = b'<html><head><link rel="alternate" href="/login"/></head><body>x</body></html>'
+_CUT_OFF_RSS = b'<rss version="2.0"><channel><title>News</title>'
+# feedparser opens a file when it is given a name in place of a document.
+_FILE_NAME = str(FIXTURES / "clean.xml").encode()
+_SELF_LINKED_ATOM = (
+    b'<feed xmlns="http://www.w3.org/2005/Atom"><title/>'
+    b'<link rel="self" href="https://example.com/news"/><link rel="alternate" href=""/></feed>'
+)
 _OTHER_FEED = b'<x:feed xmlns:x="urn:catalog"/>'
 _CATALOG = b'<feed xmlns="urn:catalog"><error>Login required</error></feed>'
 _BARE_FEED = b"<feed><error>Login required</error></feed>"
@@ -252,7 +259,8 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
     _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, _RDF_DATA, _RDF_CHANNEL,
     _OTHER_FEED,
     _CATALOG, _BARE_FEED, _RSS_ERROR, _BLANK_ENTRY,
-    _RDF_CHANNEL_NAMING_ATOM, _INVENTORY, _NESTED, _BLANK_LINK, _TITLED_XML,
+    _RDF_CHANNEL_NAMING_ATOM, _INVENTORY, _NESTED, _BLANK_LINK, _LINKED_LOGIN,
+    _CUT_OFF_RSS, _FILE_NAME,
     b"", b"Service unavailable",
 ])
 async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
@@ -261,7 +269,8 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
     monkeypatch.setattr("aib_reader.fetcher.log.parent.propagate", True)
     headers = {"ETag": "x", "Last-Modified": "Wed, 03 Jun 2026 08:00:00 GMT"}
     fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers=headers))
-    result = await fetcher.fetch_feed(Feed(id="feed-7", url="https://example.com/rss?key=SECRET"))
+    url = "https://example.com/rss?key=SECRET"
+    result = await fetcher.fetch_feed(Feed(id="feed-7", url=url, title=url))
     assert (result.ok, result.items, result.etag, result.modified) == (False, [], None, None)
     assert result.error
     assert "feed feed-7: " in caplog.text
@@ -269,7 +278,8 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
 
 
 @pytest.mark.parametrize("body", [
-    _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_ATOM_03, _EMPTY_RDF, b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
+    _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_ATOM_03, _EMPTY_RDF, _SELF_LINKED_ATOM,
+    b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
     ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
     b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
     b'\xef\xbb\xbf<?xml version="1.0" encoding="ISO-8859-1"?>' + _EMPTY_RSS,
