@@ -261,7 +261,7 @@ _TWO_ALTERNATES = (
     b'<link rel="alternate" hreflang="en" href="https://example.com/news"/>'
     b'<link rel="alternate" hreflang="fr" href=""/></feed>'
 )
-_ATOM_WITH_ID = b'<feed xmlns="http://www.w3.org/2005/Atom"><title/><id>urn:example:news</id></feed>'
+_ATOM_WITH_ID = b'<feed xmlns="http://www.w3.org/2005/Atom"><id>urn:example:news</id><link href=""/></feed>'
 _ATOM_WITH_WEB_ID = _ATOM_WITH_ID.replace(b"urn:example:news", b"https://example.com/news")
 _RSS_BLANK_ENTRY = b'<rss version="2.0"><channel><item/></channel></rss>'
 _CUT_OFF_RSS = b'<rss version="2.0"><channel><title>News</title>'
@@ -345,15 +345,15 @@ async def test_odd_elements_in_any_order_never_break_the_check(own: bytes) -> No
     wrong = []
     for odd in itertools.permutations(_ODD_PARTS, 3):
         for place in range(4):
-            if own.startswith(b"<link ") and any(part.startswith(b"<links") for part in odd):
-                continue  # feedparser can lose the link then, a limit the plan states
             inside = b"".join([*odd[:place], own, *odd[place:]])
             bodies.append(b'<feed xmlns="http://www.w3.org/2005/Atom">' + inside + b"</feed>")
             result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+            if own.startswith(b"<link ") and any(part.startswith(b"<links") for part in odd):
+                continue  # either answer: feedparser can lose the link, a limit the plan states
             if result.ok is not bool(own):
                 wrong.append(inside)
     assert wrong == []
-    assert len(bodies) >= 24
+    assert len(bodies) == 240
 
 
 class _Trickle(httpx.AsyncByteStream):
@@ -499,3 +499,23 @@ async def test_stories_are_kept_when_the_page_names_no_format(
         Feed(id="f", url="https://example.com/rss")
     )
     assert (result.ok, [getattr(i, field) for i in result.items]) == (True, [value])
+
+
+@pytest.mark.parametrize("fetch_all", [True, False])
+@pytest.mark.parametrize(("link", "url"), [
+    (b'<link rel="alternate" href="https://example.com/a"/>', "https://example.com/a"),
+    (b"<link>https://example.com/a</link>", "https://example.com/a"),
+    (b'<link rel="self" href="https://example.com/a.xml"/>', None),
+    (b'<link xmlns="urn:x" count="0"/>', None),
+])
+async def test_an_odd_links_element_in_one_story_costs_no_story(
+    link: bytes, url: str | None, fetch_all: bool
+) -> None:
+    """After such an element, feedparser gives the story's link as a mapping."""
+    odd = b'<item><title>A</title><links xmlns="urn:x" count="0"/>' + link + b"</item>"
+    body = b"<channel>" + odd + b"<item><title>B</title></item></channel>"
+    fetcher = _fetcher(lambda r: httpx.Response(200, content=body))
+    feed = Feed(id="f", url="https://example.com/rss")
+    result = (await fetcher.fetch_many([feed]))[0] if fetch_all else await fetcher.fetch_feed(feed)
+    assert result.ok, result.error
+    assert [(item.title, item.url) for item in result.items] == [("A", url), ("B", None)]
