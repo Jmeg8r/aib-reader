@@ -200,11 +200,11 @@ def test_two_polls_at_once_still_hide_a_repeated_title(feeds: Feeds, monkeypatch
 def test_skip_log_names_a_guid_when_an_entry_without_one_was_stored_first(
     feeds: Feeds, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    feeds.poll([("", PAGE, "No guid here"), V1])
+    feeds.poll([("", PAGE, "No guid here"), V1, V2])
     monkeypatch.setattr(logging.getLogger("aib_reader"), "propagate", True)
     with caplog.at_level("INFO", logger="aib_reader.api"):
-        feeds.poll([V2])
-    assert any("tag:v1" in m and "tag:v2" in m for m in caplog.messages)
+        feeds.poll([V3])
+    assert any("tag:v3" in m and "tag:v1" in m for m in caplog.messages)
 
 
 def test_skip_log_does_not_name_a_link_that_is_not_stored(

@@ -100,6 +100,11 @@ _FEEDS_ADDED_COLUMNS = {
 _SURVIVOR_PREDICATE = "(items.canonical_item_id IS NULL OR items.canonical_item_id = items.id)"
 
 
+# WHY: ``item_batch`` holds the write lock while it compares titles, which takes seconds for a
+# feed with thousands of new entries. Python's default wait is 5 s, after which a write fails.
+_LOCK_WAIT_SECONDS = 60
+
+
 def _iso(dt: datetime | None) -> str | None:
     """Serialize a datetime to ISO-8601 UTC, or None."""
     if dt is None:
@@ -129,7 +134,7 @@ class SqliteStore:
         """Open (once) the SQLite connection, creating the parent dir."""
         if self._conn is None:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(self.db_path)
+            conn = sqlite3.connect(self.db_path, timeout=_LOCK_WAIT_SECONDS)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA journal_mode = WAL")
@@ -181,7 +186,7 @@ class SqliteStore:
                 (feed.id, feed.url, feed.title, feed.site_url, int(feed.active), now),
             )
             self._set_feed_categories(conn, feed.id, feed.categories)
-        conn.commit()
+        self._commit_unless_in_batch()
         log.info("upsert_feeds: reconciled %d feeds", len(feeds))
 
     def _set_feed_categories(self, conn: sqlite3.Connection, feed_id: str, categories: list[str]) -> None:
@@ -227,7 +232,7 @@ class SqliteStore:
     def deactivate_feed(self, feed_id: str) -> None:
         conn = self.connect()
         conn.execute("UPDATE feeds SET active = 0 WHERE id = ?", (feed_id,))
-        conn.commit()
+        self._commit_unless_in_batch()
         log.info("deactivated feed %s", feed_id)
 
     def delete_feed(self, feed_id: str) -> None:
@@ -271,7 +276,7 @@ class SqliteStore:
                 [(replacement, item_id) for item_id in member_ids],
             )
         conn.execute("DELETE FROM feeds WHERE id = ?", (feed_id,))
-        conn.commit()
+        self._commit_unless_in_batch()
         log.info("delete_feed: hard-deleted feed %s (items cascade-deleted)", feed_id)
 
     def record_fetch_success(
@@ -297,7 +302,7 @@ class SqliteStore:
             """,
             (_iso(fetched_at), status, etag, modified, feed_id),
         )
-        conn.commit()
+        self._commit_unless_in_batch()
 
     def record_fetch_failure(self, feed_id: str, *, status: int | None, error: str) -> None:
         conn = self.connect()
@@ -311,7 +316,7 @@ class SqliteStore:
             """,
             (status, error, feed_id),
         )
-        conn.commit()
+        self._commit_unless_in_batch()
         log.warning("feed %s fetch failed (status=%s): %s", feed_id, status, error)
 
     def feed_health(self) -> list[dict]:
@@ -335,8 +340,9 @@ class SqliteStore:
     @contextmanager
     def item_batch(self) -> Iterator[None]:
         """Run the block as one write transaction. No other connection can write until it
-        ends or see its changes before then, and an exception undoes them all. Inside it,
-        ``add_item`` and ``assign_survivor`` leave the commit to the batch."""
+        ends or see its changes before then, and an exception undoes them all. The store's
+        other write methods leave the commit to the batch; ``init_schema`` does not, so do
+        not call it inside one."""
         conn = self.connect()
         conn.execute("BEGIN IMMEDIATE")
         self._in_batch = True
@@ -544,6 +550,6 @@ class SqliteStore:
                 (consumer, item_id, now),
             )
             written += cur.rowcount
-        conn.commit()
+        self._commit_unless_in_batch()
         log.info("mark_processed: %d new cursor rows for consumer=%s", written, consumer)
         return written
