@@ -9,11 +9,14 @@ isolation — one bad feed never aborts the whole ingest.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from io import BytesIO
 from typing import Protocol
 from urllib.parse import unquote, urlencode, urlsplit
+from xml.etree import ElementTree
 
 import feedparser
 import httpx
@@ -194,9 +197,26 @@ def _separate_shared_links(items: list[Item]) -> None:
             it.id = shared_link_item_id(it.canonical_url, it.guid)
 
 
-# The longest one feed may take from request to last byte. The configured timeout is for each
-# read, so a feed that keeps sending a little never reaches it.
+# After this long, or the configured timeout if that is longer, one feed's request is cancelled.
+# The configured timeout alone is for each read, so a feed that keeps sending a little never
+# reaches it. An answer that completes before the cancellation arrives is kept.
 FEED_DEADLINE_SECONDS = 60.0
+
+
+_FEED_ROOTS = frozenset({"rss", "feed", "rdf"})
+
+
+def _root_name(content: bytes, encoding: str | None) -> str:
+    """The name of an XML document's outermost element, in lower case, or "" if it has none."""
+    try:
+        text = content.decode(encoding or "utf-8", "replace").lstrip("\ufeff \t\r\n")
+        # The declaration goes: it names the old encoding, which the XML parser may not know.
+        body = re.sub(r"^<\?xml[^>]*>", "", text).lstrip().encode("utf-8")
+        for _, element in ElementTree.iterparse(BytesIO(body), events=("start",)):
+            return element.tag.rpartition("}")[2].lower()
+    except (ElementTree.ParseError, LookupError):
+        pass  # not XML, or an encoding nobody knows: it has no root to name
+    return ""
 
 
 class HttpxFetcher:
@@ -250,10 +270,9 @@ class HttpxFetcher:
             async with asyncio.timeout(self.deadline):
                 resp = await client.get(request_url, headers=headers)
         except TimeoutError:
-            return FetchResult(
-                feed_id=feed.id, ok=False,
-                error=f"no complete answer within {self.deadline:g} seconds",
-            )
+            error = f"no complete answer within {self.deadline:g} seconds"
+            log.warning("feed %s: %s", feed.title or feed.url, error)
+            return FetchResult(feed_id=feed.id, ok=False, error=error)
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             # WHY the two extra types: a malformed feed URL raises httpx.InvalidURL
             # or ValueError before any request is sent, and neither is an
@@ -291,12 +310,14 @@ class HttpxFetcher:
         # only treat it as failure when nothing was salvageable.
         if parsed.bozo and not parsed.entries:
             reason = getattr(parsed, "bozo_exception", "malformed feed")
+            log.warning("feed %s: unparseable: %s", feed.title or feed.url, reason)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"unparseable: {reason}")
 
-        # A login or error page parses without complaint. It names no feed format and has no
-        # entries, while a real feed with nothing new still names its format.
-        if not parsed.entries and not parsed.get("version"):
+        # A login or error page parses without complaint, and one that only mentions the Atom
+        # namespace is even given a feed format. With no entries, the root element decides.
+        if not parsed.entries and _root_name(resp.content, parsed.get("encoding")) not in _FEED_ROOTS:
+            log.warning("feed %s: the page is not a feed", feed.title or feed.url)
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error="the page is not a feed")
 
