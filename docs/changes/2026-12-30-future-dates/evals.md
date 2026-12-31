@@ -1,7 +1,7 @@
 ---
 change: 2026-12-30-future-dates
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-30, in conversation ("Accept both")
 risk: low
 note: written 2026-12-30 before any test or code commit; rows map to plan.md's Proof; E5 and E7 are pinned to 4fa3b46, the intent acceptance
 ---
