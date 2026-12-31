@@ -52,7 +52,23 @@ fresh = fetch_recent_items(since="24h", category="AI World", exclude_processed_b
 Processed items are returned unless `exclude_processed_by` names the consumer whose marks
 to apply. The filter runs before `limit`.
 
-`since` accepts a suffix duration (`"24h"`, `"7d"`, `"2w"`) or an ISO-8601 timestamp.
+`since` goes by publish date (by fetch date when an item has no publish date, or a later one),
+so it misses a story published before the window and fetched inside it. `since_fetched` goes by
+when the item was first fetched:
+
+```python
+# For a daily run: first fetched in the last two days and not yet processed by this consumer.
+# The window is wider than a day because two runs are rarely exactly 24 hours apart.
+fresh = fetch_recent_items(
+    since_fetched="48h", category="AI World", exclude_processed_by="aib-pipeline"
+)
+```
+
+Given both, an item must pass both, so `since` caps how old a late story can be. Given
+neither, `since` is `"24h"`. Results are newest-published first either way, so late stories
+come last: raise `limit` or name a category if they could fall past it.
+
+Both accept a suffix duration (`"24h"`, `"7d"`, `"2w"`) or an ISO-8601 timestamp.
 
 ## CLI
 
@@ -72,7 +88,7 @@ MCP SDK stays out of the library import path so the cron stays zero-overhead):
 | MCP tool | Library function |
 |---|---|
 | `list_feeds()` | `list_feeds()` |
-| `recent_items(limit, since, category, exclude_processed_by)` | `fetch_recent_items(since, limit, category, exclude_processed_by)` |
+| `recent_items(limit, since, category, exclude_processed_by, since_fetched)` | `fetch_recent_items(since, limit, category, exclude_processed_by, since_fetched)` |
 | `search_items(query, limit)` | `search_items(query, limit)` |
 | `mark_processed(item_ids, consumer)` | `mark_processed(item_ids, consumer)` |
 | `add_feed(url, category)` | `add_feed(url, category)` |
