@@ -150,6 +150,18 @@ def _parse_entry_date(entry: feedparser.FeedParserDict, *, feed_title: str | Non
     return None
 
 
+# The types of link feedparser itself takes for a page, with the short names it also accepts.
+_PAGE_TYPES = frozenset({"text/html", "application/xhtml+xml", "html", "xhtml"})
+
+
+def _leads_to_a_page(link: dict) -> bool:
+    """True if the link is to the page itself, not to a feed, a file or the feed's own address.
+
+    feedparser has already put the type in lower case, and given a link without one text/html.
+    """
+    return link.get("rel") == "alternate" and link.get("type") in _PAGE_TYPES
+
+
 def _text(source: feedparser.FeedParserDict, part: str) -> str | None:
     """The field's text without surrounding space, or None if it holds none.
 
@@ -157,8 +169,8 @@ def _text(source: feedparser.FeedParserDict, part: str) -> str | None:
     when it leads to the page itself, as it is for a link given as text.
     """
     value = source.get(part)
-    if isinstance(value, dict) and value.get("rel") == "alternate":
-        value = value.get("href")
+    if isinstance(value, dict):
+        value = value.get("href") if _leads_to_a_page(value) else None
     return (value.strip() or None) if isinstance(value, str) else None
 
 
@@ -225,7 +237,7 @@ def _has_page_link(entry: feedparser.FeedParserDict) -> bool:
     """
     links = entry.get("links")
     return _has_any(entry, "link") or (isinstance(links, list) and any(
-        link.get("rel") == "alternate" and _has_any(link, "href") for link in links
+        _leads_to_a_page(link) and _has_any(link, "href") for link in links
     ))
 
 

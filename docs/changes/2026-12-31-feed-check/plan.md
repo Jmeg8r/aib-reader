@@ -55,3 +55,7 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
   of two stories, and a stored story got a new id and was sent again. Now `_has_page_link` only
   answers whether a story has a page link, for the feed check. The story is read as on `main`,
   so it can still lose its address. James allowed rounds 10 and 11 on 2026-12-31.
+- Codex round 11: a link marked alternate but typed as a feed or an image still counted as a
+  page link. After a `<links>` element it became the address of two stories, and alone it made a
+  catalog count as a feed. `_leads_to_a_page` now asks for one of the types feedparser itself
+  takes for a page, in both places. James allowed round 12 on 2026-12-31.
