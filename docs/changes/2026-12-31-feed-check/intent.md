@@ -31,7 +31,9 @@ And a feed that keeps sending a little data never reaches the read timeout, so t
 waits for it, and the pipeline's daily run with it.
 
 ## Proposed outcome
-Such a page is a failed feed. A request that takes over a minute is a failed feed. The other
+Such a page is a failed feed. A request that does not finish within a
+minute, or within the configured read timeout when that is longer, is cancelled and is a failed
+feed. The other
 feeds are read as before.
 
 ## Constraints
