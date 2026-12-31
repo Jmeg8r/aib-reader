@@ -72,7 +72,8 @@ The fetch that stored an item is not always the first to see it. A new feed's fi
 leaves out entries older than 14 days (`AIB_READER_FIRST_FETCH_HORIZON_DAYS` changes that), and
 a later fetch can store the ones the feed still lists.
 
-Both accept a suffix duration (`"24h"`, `"7d"`, `"2w"`) or an ISO-8601 timestamp.
+Both accept a suffix duration (`"24h"`, `"7d"`, `"2w"`) or an ISO-8601 timestamp. Times are kept
+to the microsecond, and finer digits in a timestamp are dropped.
 
 ## CLI
 

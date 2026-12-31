@@ -32,7 +32,8 @@ def parse_since(since: str, *, now: datetime | None = None, name: str = "since")
 
     Accepts a suffix duration (``"24h"``, ``"7d"``, ``"2w"``) interpreted as
     "now minus that span", or an absolute ISO-8601 timestamp. Raises
-    ``ValueError`` on anything else — there is no silent default. ``name`` is the
+    ``ValueError`` on anything else — there is no silent default. Digits finer than a
+    microsecond, the precision of every stored time, are dropped. ``name`` is the
     argument the error message blames.
     """
     if since is None or not str(since).strip():

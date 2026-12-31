@@ -31,6 +31,11 @@ def test_parse_since_iso8601():
     )
 
 
+def test_parse_since_drops_digits_finer_than_a_microsecond():
+    kept = datetime(2026, 6, 2, 12, 0, 0, 123456, tzinfo=timezone.utc)
+    assert parse_since("2026-06-02T12:00:00.1234569Z") == kept
+
+
 def test_parse_since_iso_naive_is_utc():
     # Naive ISO input is treated as UTC.
     assert parse_since("2026-06-01T00:00:00", now=_NOW).tzinfo == timezone.utc

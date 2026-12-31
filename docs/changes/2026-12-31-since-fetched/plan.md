@@ -63,3 +63,6 @@ suite and the live comparison.
 - Codex round 1: both windows use one clock reading.
 - Codex round 1: the option is described by the fetch that stored the item. "First fetched" was
   wrong for an entry that a new feed's first fetch had left out.
+- Codex round 2: a timestamp with digits finer than a microsecond loses them, as it already did
+  for `since`. That is now documented and tested, not changed: no stored time and no Python
+  `datetime` can hold them.
