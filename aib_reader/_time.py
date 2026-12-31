@@ -40,18 +40,17 @@ def parse_since(since: str, *, now: datetime | None = None, name: str = "since")
 
     now = to_utc(now) if now is not None else now_utc()
 
-    m = _SINCE_RE.match(str(since))
-    if m:
-        qty = int(m.group(1))
-        hours = qty * _UNIT_TO_HOURS[m.group(2).lower()]
-        return now - timedelta(hours=hours)
-
-    # Fall back to absolute ISO-8601.
+    # WHY the whole conversion is inside: a well-formed value can still be out of range, in
+    # the number, the subtraction or the move to UTC.
     try:
-        parsed = _dateparser.isoparse(str(since))
+        m = _SINCE_RE.match(str(since))
+        if m:
+            hours = int(m.group(1)) * _UNIT_TO_HOURS[m.group(2).lower()]
+            return now - timedelta(hours=hours)
+        # Fall back to absolute ISO-8601.
+        return to_utc(_dateparser.isoparse(str(since)))
     except (ValueError, OverflowError) as exc:
         raise ValueError(
             f"invalid `{name}`={since!r}: expected duration like '24h'/'7d'/'2w' "
-            f"or an ISO-8601 timestamp"
+            f"or an ISO-8601 timestamp, within the range of dates Python supports"
         ) from exc
-    return to_utc(parsed)

@@ -217,9 +217,9 @@ def fetch_recent_items(
     """Return newest-first, dedupped recent items from the local store.
 
     Read-only (no network). ``since`` goes by publish date, or by fetch date when an
-    item has no publish date or a later one. ``since_fetched`` goes by when the item was
-    first fetched, so it also returns a story published before the window. Given both,
-    an item must pass both. Given neither, ``since`` is ``"24h"``.
+    item has no publish date or a later one. ``since_fetched`` goes by the fetch
+    that stored the item, so it also returns a story published before the window. Given
+    both, an item must pass both. Given neither, ``since`` is ``"24h"``.
     Each accepts a duration suffix (``"24h"`` / ``"7d"`` / ``"2w"``) or an ISO-8601
     timestamp; invalid input raises ``ValueError``. ``category`` is an exact match when
     provided.
@@ -228,13 +228,16 @@ def fetch_recent_items(
     ``mark_processed`` are left out, before ``limit`` applies. By default
     processed items are returned. An empty name raises ``ValueError``.
     """
-    from aib_reader._time import parse_since  # local import keeps module load light
+    from aib_reader import _time  # local import keeps module load light
 
     if since is None and since_fetched is None:
         since = _DEFAULT_SINCE
-    cutoff = None if since is None else parse_since(since)
+    # One clock reading for both, so an item on the edge of each window is inside both.
+    now = _time.now_utc()
+    cutoff = None if since is None else _time.parse_since(since, now=now)
     fetched_cutoff = (
-        None if since_fetched is None else parse_since(since_fetched, name="since_fetched")
+        None if since_fetched is None
+        else _time.parse_since(since_fetched, now=now, name="since_fetched")
     )
     log.debug(
         "fetch_recent_items since=%s (cutoff=%s) since_fetched=%s (cutoff=%s) limit=%s "

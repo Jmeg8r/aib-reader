@@ -53,7 +53,7 @@ def recent_items(
     since_fetched: OptionalText = None,
 ) -> list[dict]:
     """Newest-first, dedupped recent items. ``since`` (by publish date) and
-    ``since_fetched`` (by when the item was first fetched, however old it is) =
+    ``since_fetched`` (by the fetch that stored the item, however old it is) =
     '24h'/'7d'/'2w' or ISO-8601. Given both, both apply; given neither, ``since`` is '24h'.
     ``exclude_processed_by`` leaves out items that consumer has marked processed."""
     log.info(
