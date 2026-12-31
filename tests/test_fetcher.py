@@ -253,6 +253,9 @@ _PIECE_SECONDS = 0.04  # below every read timeout used here, so no single read i
 _ODD_LINKS_ONLY = (
     b'<rss version="2.0"><channel><links xmlns="urn:x" count="0"/></channel></rss>'
 )
+_PLAIN_LINK_AND_ODD_LINKS = _ODD_LINKS_ONLY.replace(
+    b"</channel>", b"<link>https://example.com/</link></channel>"
+)
 _TWO_ALTERNATES = (
     b'<feed xmlns="http://www.w3.org/2005/Atom"><title/>'
     b'<link rel="alternate" hreflang="en" href="https://example.com/news"/>'
@@ -309,6 +312,7 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
 @pytest.mark.parametrize("body", [
     _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_ATOM_03, _EMPTY_RDF, _SELF_LINKED_ATOM,
     _TWO_ALTERNATES, *_ODD_LINKS, _ATOM_WITH_ID, _ATOM_WITH_WEB_ID,
+    _PLAIN_LINK_AND_ODD_LINKS,
     b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
     ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
     b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
