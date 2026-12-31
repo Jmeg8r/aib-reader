@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import httpx
@@ -222,20 +223,38 @@ async def test_304_prefers_validators_sent_with_the_304():
 
 _LOGIN = b"<html><head><title>Log in</title></head><body>Subscription required</body></html>"
 _SITEMAP = b'<?xml version="1.0"?><urlset><url><loc>https://example.com/</loc></url></urlset>'
+_ATOM = b'xmlns:atom="http://www.w3.org/2005/Atom"'
+_LOGIN_NAMING_ATOM = b"<html " + _ATOM + b"><body>Log in</body></html>"
+_SITEMAP_NAMING_ATOM = b"<!-- <rss> --><urlset " + _ATOM + b"><url/></urlset>"
+_EMPTY_RDF = (
+    b'<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
+    b'xmlns="http://purl.org/rss/1.0/"><channel><title>Quiet</title></channel></rdf:RDF>'
+)
 _EMPTY_RSS = b'<rss version="2.0"><channel><title>Quiet</title></channel></rss>'
 _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></feed>'
 
 
-@pytest.mark.parametrize("body", [_LOGIN, _SITEMAP, b"", b"Service unavailable"])
-async def test_a_page_that_is_not_a_feed_is_a_failed_feed(body):
-    fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers={"ETag": "x"}))
+@pytest.mark.parametrize("body", [
+    _LOGIN, _SITEMAP, _LOGIN_NAMING_ATOM, _SITEMAP_NAMING_ATOM, b"", b"Service unavailable",
+])
+async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
+    body: bytes, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("aib_reader.fetcher.log.parent.propagate", True)
+    headers = {"ETag": "x", "Last-Modified": "Wed, 03 Jun 2026 08:00:00 GMT"}
+    fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers=headers))
     result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
-    assert (result.ok, result.items, result.etag) == (False, [], None)
+    assert (result.ok, result.items, result.etag, result.modified) == (False, [], None, None)
     assert result.error
+    assert "https://example.com/rss" in caplog.text
 
 
-@pytest.mark.parametrize("body", [_EMPTY_RSS, _EMPTY_ATOM])
-async def test_a_real_feed_with_no_entries_is_still_read(body):
+@pytest.mark.parametrize("body", [
+    _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_RDF, b"\n<!-- a note -->" + _EMPTY_RSS,
+    ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
+    b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
+])
+async def test_a_real_feed_with_no_entries_is_still_read(body: bytes) -> None:
     fetcher = _fetcher(lambda r: httpx.Response(200, content=body, headers={"ETag": "x"}))
     result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
     assert (result.ok, result.items, result.etag) == (True, [], "x")
@@ -244,13 +263,33 @@ async def test_a_real_feed_with_no_entries_is_still_read(body):
 class _Trickle(httpx.AsyncByteStream):
     """A body that keeps arriving, so no single read times out."""
 
-    async def __aiter__(self):
-        for _ in range(200):
+    def __init__(self, pieces: int = 200) -> None:
+        self.pieces = pieces
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for _ in range(self.pieces):
             await asyncio.sleep(0.05)
             yield b" "
+        yield _EMPTY_RSS
 
 
-async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(monkeypatch):
+@pytest.mark.parametrize(("limit", "read_timeout"), [(1.0, 0.05), (0.05, 1.0)])
+async def test_a_slow_feed_has_the_longer_of_the_two_limits(
+    monkeypatch: pytest.MonkeyPatch, limit: float, read_timeout: float
+) -> None:
+    monkeypatch.setattr("aib_reader.fetcher.FEED_DEADLINE_SECONDS", limit)
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, stream=_Trickle(pieces=4)))
+    fetcher = HttpxFetcher(
+        user_agent="test/1.0", timeout=read_timeout, concurrency=1, transport=transport
+    )
+    result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+    assert result.ok, result.error
+
+
+async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("aib_reader.fetcher.log.parent.propagate", True)
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "slow.example.com":
             return httpx.Response(200, stream=_Trickle())
@@ -268,20 +307,21 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(mon
     assert time.monotonic() - started < 3
     assert results["slow"].ok is False
     assert "within 0.3 seconds" in results["slow"].error
+    assert "https://slow.example.com/rss" in caplog.text
     assert (results["good"].ok, len(results["good"].items)) == (True, 2)
 
 
-def test_a_feed_gets_a_minute_or_its_longer_read_timeout():
+def test_a_feed_gets_a_minute_or_its_longer_read_timeout() -> None:
     from aib_reader import fetcher
 
-    def _limit(timeout):
+    def _limit(timeout: float) -> float:
         return HttpxFetcher(user_agent="t", timeout=timeout, concurrency=1).deadline
 
     assert fetcher.FEED_DEADLINE_SECONDS == 60
     assert (_limit(20.0), _limit(90.0)) == (60, 90)
 
 
-async def test_stories_are_kept_when_the_page_names_no_format():
+async def test_stories_are_kept_when_the_page_names_no_format() -> None:
     body = b"<channel><item><title>A</title><link>https://example.com/a</link></item></channel>"
     result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
         Feed(id="f", url="https://example.com/rss")
