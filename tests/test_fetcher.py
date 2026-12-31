@@ -519,3 +519,36 @@ async def test_an_odd_links_element_in_one_story_costs_no_story(
     result = (await fetcher.fetch_many([feed]))[0] if fetch_all else await fetcher.fetch_feed(feed)
     assert result.ok, result.error
     assert [(item.title, item.url) for item in result.items] == [("A", url), ("B", None)]
+
+
+# What a story can hold where its link goes: an address as text, a blank link, an address in
+# an attribute, a link to the feed file, an element called links, and an attached file.
+_STORY_LINKS = {
+    b"<link>https://example.org/a</link>": "https://example.org/a",
+    b"<link/>": None,
+    b'<link rel="alternate" href="https://example.org/h"/>': "https://example.org/h",
+    b'<link rel="self" href="https://example.org/s.xml"/>': None,
+    b'<links xmlns="urn:x" count="0"/>': None,
+    b'<a:link xmlns:a="http://www.w3.org/2005/Atom" rel="enclosure" href="https://example.org/e.mp3"/>':
+        None,
+}
+
+
+async def test_a_story_keeps_its_last_page_address_in_every_order() -> None:
+    """A blank link after a good one empties feedparser's link, and keeps the address in its list."""
+    wrong: list[tuple[bytes, object]] = []
+    checked = 0
+    for count in (1, 2, 3):
+        for parts in itertools.permutations(_STORY_LINKS, count):
+            body = b"<channel><item>" + b"".join(parts) + b"</item></channel>"
+            fetcher = _fetcher(lambda r, body=body: httpx.Response(200, content=body))
+            result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
+            checked += 1
+            if any(part.startswith(b"<links") for part in parts):
+                continue  # feedparser loses links after this element; the test above covers it
+            pages = [_STORY_LINKS[part] for part in parts if _STORY_LINKS[part]]
+            found = (result.ok, [item.url for item in result.items] if result.ok else None)
+            if found != ((True, [pages[-1]]) if pages else (False, None)):
+                wrong.append((body, found))
+    assert checked == 156
+    assert wrong == []
