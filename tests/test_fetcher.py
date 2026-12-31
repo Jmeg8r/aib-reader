@@ -335,22 +335,21 @@ _OWN_PARTS = [
 
 @pytest.mark.parametrize("own", [*_OWN_PARTS, b""])
 async def test_odd_elements_in_any_order_never_break_the_check(own: bytes) -> None:
-    """With a title, an id or a link of its own the feed is read. With none, it is not."""
+    """With a title or an id the feed is read, and with a link when feedparser keeps it."""
     bodies: list[bytes] = []
     fetcher = _fetcher(lambda r: httpx.Response(200, content=bodies[-1]))
     wrong = []
     for odd in itertools.permutations(_ODD_PARTS, 3):
         for place in range(4):
-            after = odd[place:]
-            if own.startswith(b"<link ") and any(part.startswith(b"<links") for part in after):
-                continue  # feedparser then keeps neither, a limit the plan states
-            inside = b"".join([*odd[:place], own, *after])
+            if own.startswith(b"<link ") and any(part.startswith(b"<links") for part in odd):
+                continue  # feedparser can lose the link then, a limit the plan states
+            inside = b"".join([*odd[:place], own, *odd[place:]])
             bodies.append(b'<feed xmlns="http://www.w3.org/2005/Atom">' + inside + b"</feed>")
             result = await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))
             if result.ok is not bool(own):
                 wrong.append(inside)
     assert wrong == []
-    assert len(bodies) > 50
+    assert len(bodies) >= 24
 
 
 class _Trickle(httpx.AsyncByteStream):

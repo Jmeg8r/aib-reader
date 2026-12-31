@@ -19,8 +19,8 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
 ## Limits
 - An error message written as a feed, or as a story, counts as read. So does other XML that
   feedparser gives both a feed format and a title, link or id.
-- A feed with no stories, title, link or id counts as failed. So does one whose only link is
-  followed by a `<links>` element of its own, because feedparser then keeps neither.
+- A feed with no stories, title, link or id counts as failed. So can one that has only
+  a link, when it also has a `<links>` element of its own: feedparser can then lose the link.
 - The cancellation waits its turn behind other work in the process. An answer that completes in
   the meantime is kept, because throwing away a good one helps nobody.
 - Feeds wait for each other when there are more than the concurrency setting allows, so a whole

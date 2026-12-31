@@ -210,14 +210,11 @@ def _has_any(source: feedparser.FeedParserDict, *parts: str) -> bool:
 def _has_own_link(feed: feedparser.FeedParserDict) -> bool:
     """True if the feed links to itself or its site, even when a later link is blank.
 
-    feedparser lists the links, unless the feed has a <links> element. Then it can leave the
-    one link in the singular field.
+    A feed's own <links> element takes the place of feedparser's list, and its links can be lost.
     """
-    listed = feed.get("links")
-    links = [feed.get("link"), *(listed if isinstance(listed, list) else [])]
-    return any(
-        isinstance(link, dict) and link.get("rel") in ("self", "alternate") and _has_any(link, "href")
-        for link in links
+    links = feed.get("links")
+    return isinstance(links, list) and any(
+        link.get("rel") in ("self", "alternate") and _has_any(link, "href") for link in links
     )
 
 
