@@ -19,8 +19,9 @@ linear: ASTGL-226
 3. `dedup.py`: a second id function that hashes the link and the guid together.
 4. `fetcher.py`: after a feed is parsed, entries that share a link in that fetch and have different
    guids get that id. All others keep the id they get today.
-5. `sqlite.py` and `api.py`: before storing, look for a row with the same feed, link and guid. If
-   there is one, the entry is already stored under either id and is skipped.
+5. `sqlite.py` and `api.py`: before storing, look at every row with the entry's link
+   (`api._already_stored` holds the rule). Check again under SQLite's writer lock right before the
+   insert, so two polls at once cannot store one entry under both ids.
 6. `api.py`: log an entry skipped because its feed has the link under another guid.
 7. Replay on a copy of the live store and compare with the intent.
 8. Run every row of `evals.md`. Push, open a forge pull request, Codex review, merge.
@@ -31,6 +32,11 @@ linear: ASTGL-226
   this. The new log line makes it visible.
 - **A feed that lists an old and a revised version of one story together** would now store both.
   No feed measured does this.
+- **Two feeds that both list several entries on one link, with guids of their own,** would each
+  store theirs. Entries with the same link and guid in both feeds are stored once.
+- **A revised guid listed beside other entries of its page** is stored as a new entry.
+- **An entry with no guid on a shared link** is judged by the link alone, so it is stored only if
+  nothing on that link is stored yet.
 - **The first poll adds older entries too,** such as podcast episodes from past years. Their dates
   keep them out of queries for recent items.
 - **The skip log is noisy for feeds that revise guids:** about 15 lines a poll in the measured fetch.

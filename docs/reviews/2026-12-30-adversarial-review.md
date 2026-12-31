@@ -134,8 +134,9 @@ URL for cross-feed matching only.
 rule built there differs from the direction above: only entries of one fetch that share a
 link and have different guids get an id that includes the guid. In one fetch of the live
 feeds, keying every item on feed and guid would have stored 502 entries where 46 were
-missing. A new guid on a link stored by an earlier fetch is still skipped, since it may be a
-revised story, and the skip is now logged.
+missing. An entry that is alone on its link in a fetch is still skipped when that link is
+stored, since it may be a revised story. The skip is now logged when its own feed stored the
+link under another guid.
 
 ### 3. Processed cursors are written and never read (repro G)
 

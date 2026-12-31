@@ -33,7 +33,7 @@ public API.
 Finding 2 of `docs/reviews/2026-12-30-adversarial-review.md`; James said "Start finding 2".
 
 An item's id comes from its link alone, after tracking parameters and the part after `#` are
-removed. When several entries of a feed point at one page, the first is stored and the others
+removed (a link with no host keeps its `#` part). When several entries of a feed point at one page, the first is stored and the others
 are dropped as exact duplicates, with no log line. They never reach the database.
 
 Measured on 2026-12-30 by fetching all 296 active feeds once and comparing with the live store,
@@ -47,10 +47,11 @@ The 91 feeds that did not answer could not be measured.
 
 ## Proposed outcome
 - When two or more entries in one fetch of a feed have the same link and different guids, each
-  is its own item.
+  is stored as its own item. The title rules can still hide one of them as a repeat.
 - Every item already stored keeps its id, and so its processed marks. An entry already stored is
   not stored again when its link becomes shared, or when it later appears alone.
-- Everything else stays as it is: one item per link, in one feed and across feeds.
+- Everything else stays as it is: an entry that does not share its link within its fetch is
+  stored only if no feed has stored that link.
 - When an entry is skipped because its feed already has that link under another guid, the log
   says so.
 
