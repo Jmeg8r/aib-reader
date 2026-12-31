@@ -42,5 +42,10 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
 - Codex round 6: a feed can use an element name that feedparser also uses, such as `links`, and
   a blank link can hide a good one. Both made a real feed fail. The rule now looks
   at every link to the feed or its site, and only when feedparser has a list of them.
-- Codex round 7: the same `<links>` element in another place still broke the check. The tests
-  now put three such elements around the title, link or id in every order. An id counts too, and an unexpected error is logged by feed id.
+- Codex round 7: the same `<links>` element in another place still broke the check. The tests put
+  three such elements around the title, link or id in every order. They ask for the right answer,
+  except for a link beside a `<links>` element, where the limit above allows either. An id counts
+  too, and an unexpected error is logged by feed id.
+- Codex round 8, the last of the budget: a `<links>` element in one story made the whole feed fail,
+  as it did before this change. The stories are now kept, though that one can lose its link inside
+  feedparser. James allowed a ninth round for this on 2026-12-31.
