@@ -9,7 +9,8 @@ linear: ASTGL-226
 
 ## Files that change
 - `aib_reader/dedup.py`, `aib_reader/fetcher.py`, `aib_reader/store/sqlite.py`, `aib_reader/api.py`
-- `tests/test_shared_links.py` (new)
+- `aib_reader/models.py` (docstring only)
+- `tests/test_shared_links.py` (new), `tests/test_store.py`
 - `docs/reviews/2026-12-30-adversarial-review.md` (finding 2 marked fixed, with why its suggested
   fix was not used)
 
@@ -38,12 +39,12 @@ linear: ASTGL-226
 - **A revised guid listed beside other entries of its page** is stored as a new entry.
 - **An entry with no guid on a shared link** is judged by the link alone, so it is stored only if
   nothing on that link is stored yet.
-- **A missing entry is stored only when a fetch lists it with another entry of its page.** A feed
+- **A missing entry is stored only when a fetch lists it with another entry of its page that has a different guid.** A feed
   that answers 304 (not modified) lists nothing, and if the other entry has left the feed the
   missing one is skipped, and logged. The entries added include older ones, such as podcast episodes
   from past years, whose dates keep them out of queries for recent items.
-- **A poll holds the write lock while it stores one feed.** The longest was 0.12 s in the replay
-  of the measured fetch. Other writers now wait up to 60 s for it, where the default was 5 s.
+- **A poll holds the write lock while it stores one feed.** The longest was 0.24 s across two
+  replays of the measured fetch. Other writers now wait up to 60 s for it, where the default was 5 s.
 - **The skip log is noisy for feeds that revise guids:** about 15 lines a poll in the measured fetch.
 
 ## Agent pattern
