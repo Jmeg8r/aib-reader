@@ -72,9 +72,11 @@ The fetch that stored an item is not always the first to see it. A new feed's fi
 leaves out entries older than 14 days (`AIB_READER_FIRST_FETCH_HORIZON_DAYS` changes that), and
 a later fetch can store the ones the feed still lists.
 
-Both accept a suffix duration (`"24h"`, `"7d"`, `"2w"`) or an ISO-8601 timestamp. Times are kept
-to the microsecond, and finer digits in a timestamp are dropped. Put a `T` or a space between date
-and time: `since_fetched` refuses a timestamp without one, and `since` can misread it.
+Both accept a suffix duration (`"24h"`, `"7d"`, `"2w"`) or a timestamp. Times are kept to the
+microsecond, and finer digits are dropped. `since_fetched` takes a date (`"2026-06-01"`) or a date
+and time (`"2026-06-01T12:00:00Z"`; the seconds, a fraction and the offset are optional, and no
+offset means UTC), and refuses any other form. `since` uses a looser ISO-8601
+parser, which can read some other forms as a different time, so prefer these forms there too.
 
 ## CLI
 

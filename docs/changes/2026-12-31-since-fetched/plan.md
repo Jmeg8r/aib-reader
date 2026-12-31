@@ -57,8 +57,8 @@ suite and the live comparison.
   a feed would be arbitrary.
 
 ## Deviations
-- Codex round 1: `parse_since` now names the argument for values that are well formed but out of
-  range, for `since` too. They raised an unnamed `OverflowError` before, or an unnamed
+- Codex round 1: a value that is well formed but out of range raises a `ValueError` naming its
+  argument, for `since` too. It raised an unnamed `OverflowError` before, or an unnamed
   `ValueError` for a number of thousands of digits.
 - Codex round 1: both windows use one clock reading.
 - Codex round 1: the option is described by the fetch that stored the item. "First fetched" was
@@ -66,7 +66,9 @@ suite and the live comparison.
 - Codex round 2: a timestamp with digits finer than a microsecond loses them, as it already did
   for `since`. That is now documented and tested, not changed: no stored time and no Python
   `datetime` can hold them.
-- Codex round 3: `since_fetched` refuses values that are not text, and a timestamp whose date and
-  time are not separated by `T` or a space. The parser `since` uses reads `"20260601120000"` as
-  20:00. `since` keeps that reading, because this change must not alter it; making it strict too
-  would be a change of its own.
+- Codex rounds 3 and 4: `since_fetched` has its own parser, `parse_since_fetched`, and not the one
+  `since` uses with another name in the message, as step 5 planned. That parser reads
+  `"20260601120000"` as 20:00 and `"2026101 120000"` as a day in October. The new one accepts a
+  duration, a date, or a date and time, and refuses everything else. The query model refuses
+  values that are not text. `since` keeps its parser, because this change must not alter it;
+  making it strict too would be a change of its own.
