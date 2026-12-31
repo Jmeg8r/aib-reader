@@ -39,6 +39,7 @@ a Miniflux/FreshRSS backend (keep the `Store` interface clean for it later), PyP
   logged, never allowed to abort a whole ingest.
 - **Timestamps are timezone-aware UTC**, stored ISO-8601. Null/unparseable
   `published_at` falls back to `fetched_at` (and logs a warning).
+  A publish date later than the fetch counts as the fetch date, for order and time windows.
 - **Tests are mandatory** (pytest). Test against a fixture OPML + a handful of
   deliberately ugly real feeds.
 - **`config/feeds.yaml` is canonical** for the feed list; the DB is a cache of it.
