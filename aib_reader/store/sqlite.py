@@ -99,6 +99,11 @@ _FEEDS_ADDED_COLUMNS = {
 # A row is a survivor (not a fuzzy duplicate) when this predicate holds.
 _SURVIVOR_PREDICATE = "(items.canonical_item_id IS NULL OR items.canonical_item_id = items.id)"
 
+# The time an item is ranked and windowed by: its publish date, or its fetch date when it has
+# no publish date or a later one. WHY the cap: a feed may date an item ahead, which could
+# otherwise make it outrank current items fetched later.
+_ITEM_TIME = "MIN(COALESCE(items.published_at, items.fetched_at), items.fetched_at)"
+
 
 # WHY: ``item_batch`` holds the write lock while it compares titles, which takes seconds for a
 # feed with thousands of new entries. Python's default wait is 5 s, after which a write fails.
@@ -418,8 +423,8 @@ class SqliteStore:
     def recent_items_for_feed_categories(
         self, categories: list[str], *, since: datetime, limit: int = 200
     ) -> list[Item]:
-        """Survivor items published since ``since`` whose feed carries any of the
-        given categories — the candidate pool for fuzzy same-category dedup."""
+        """Survivor items whose ``_ITEM_TIME`` is at or after ``since`` and whose feed carries
+        any of the given categories — the candidate pool for fuzzy same-category dedup."""
         if not categories:
             return []
         conn = self.connect()
@@ -431,8 +436,8 @@ class SqliteStore:
             JOIN categories ON categories.id = feed_categories.category_id
             WHERE categories.name IN ({placeholders})
               AND {_SURVIVOR_PREDICATE}
-              AND COALESCE(items.published_at, items.fetched_at) >= ?
-            ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
+              AND {_ITEM_TIME} >= ?
+            ORDER BY {_ITEM_TIME} DESC
             LIMIT ?
             """,
             (*categories, _iso(since), limit),
@@ -468,9 +473,9 @@ class SqliteStore:
                 JOIN feed_categories ON feed_categories.feed_id = items.feed_id
                 JOIN categories ON categories.id = feed_categories.category_id
                 WHERE {_SURVIVOR_PREDICATE}
-                  AND COALESCE(items.published_at, items.fetched_at) >= ?
+                  AND {_ITEM_TIME} >= ?
                   AND categories.name = ?{unprocessed}
-                ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
+                ORDER BY {_ITEM_TIME} DESC
                 LIMIT ?
             """
             params.append(category)
@@ -478,8 +483,8 @@ class SqliteStore:
             sql = f"""
                 SELECT items.* FROM items
                 WHERE {_SURVIVOR_PREDICATE}
-                  AND COALESCE(items.published_at, items.fetched_at) >= ?{unprocessed}
-                ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
+                  AND {_ITEM_TIME} >= ?{unprocessed}
+                ORDER BY {_ITEM_TIME} DESC
                 LIMIT ?
             """
         if exclude_processed_by is not None:
@@ -496,7 +501,7 @@ class SqliteStore:
             SELECT items.* FROM items
             WHERE {_SURVIVOR_PREDICATE}
               AND (items.title LIKE ? OR items.summary LIKE ?)
-            ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
+            ORDER BY {_ITEM_TIME} DESC
             LIMIT ?
             """,
             (like, like, limit),
