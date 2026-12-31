@@ -97,6 +97,11 @@ _FEEDS_ADDED_COLUMNS = {
 # A row is a survivor (not a fuzzy duplicate) when this predicate holds.
 _SURVIVOR_PREDICATE = "(items.canonical_item_id IS NULL OR items.canonical_item_id = items.id)"
 
+# When an item counts as new, for time windows and newest-first order. Without a publish
+# date it is the fetch date. A publish date after the fetch is wrong, since the item was
+# already public, and would keep it ahead of every current one until that date passed.
+_ITEM_TIME = "MIN(COALESCE(items.published_at, items.fetched_at), items.fetched_at)"
+
 
 def _iso(dt: datetime | None) -> str | None:
     """Serialize a datetime to ISO-8601 UTC, or None."""
@@ -394,8 +399,8 @@ class SqliteStore:
             JOIN categories ON categories.id = feed_categories.category_id
             WHERE categories.name IN ({placeholders})
               AND {_SURVIVOR_PREDICATE}
-              AND COALESCE(items.published_at, items.fetched_at) >= ?
-            ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
+              AND {_ITEM_TIME} >= ?
+            ORDER BY {_ITEM_TIME} DESC
             LIMIT ?
             """,
             (*categories, _iso(since), limit),
@@ -431,9 +436,9 @@ class SqliteStore:
                 JOIN feed_categories ON feed_categories.feed_id = items.feed_id
                 JOIN categories ON categories.id = feed_categories.category_id
                 WHERE {_SURVIVOR_PREDICATE}
-                  AND COALESCE(items.published_at, items.fetched_at) >= ?
+                  AND {_ITEM_TIME} >= ?
                   AND categories.name = ?{unprocessed}
-                ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
+                ORDER BY {_ITEM_TIME} DESC
                 LIMIT ?
             """
             params.append(category)
@@ -441,8 +446,8 @@ class SqliteStore:
             sql = f"""
                 SELECT items.* FROM items
                 WHERE {_SURVIVOR_PREDICATE}
-                  AND COALESCE(items.published_at, items.fetched_at) >= ?{unprocessed}
-                ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
+                  AND {_ITEM_TIME} >= ?{unprocessed}
+                ORDER BY {_ITEM_TIME} DESC
                 LIMIT ?
             """
         if exclude_processed_by is not None:
@@ -459,7 +464,7 @@ class SqliteStore:
             SELECT items.* FROM items
             WHERE {_SURVIVOR_PREDICATE}
               AND (items.title LIKE ? OR items.summary LIKE ?)
-            ORDER BY COALESCE(items.published_at, items.fetched_at) DESC
+            ORDER BY {_ITEM_TIME} DESC
             LIMIT ?
             """,
             (like, like, limit),
