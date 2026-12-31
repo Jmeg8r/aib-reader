@@ -46,4 +46,5 @@ public when it was fetched, so a later publish date cannot be right.
 - Dates that are wrong but in the past.
 
 ## Success signals
-- With `limit` 1, a current story is returned and one dated a month ahead is not.
+- With `limit` 1, a current story is returned, not one dated a month ahead that was fetched
+  before the current story was published.

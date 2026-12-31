@@ -386,8 +386,8 @@ class SqliteStore:
     def recent_items_for_feed_categories(
         self, categories: list[str], *, since: datetime, limit: int = 200
     ) -> list[Item]:
-        """Survivor items published since ``since`` whose feed carries any of the
-        given categories — the candidate pool for fuzzy same-category dedup."""
+        """Survivor items whose ``_ITEM_TIME`` is at or after ``since`` and whose feed carries
+        any of the given categories — the candidate pool for fuzzy same-category dedup."""
         if not categories:
             return []
         conn = self.connect()

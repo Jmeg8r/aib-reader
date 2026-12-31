@@ -293,8 +293,23 @@ def test_duplicate_candidates_drop_a_future_dated_story_fetched_before_the_windo
     assert _ids(items) == ["current"]
 
 
+def test_a_future_dated_story_ranks_by_its_fetch_date_everywhere(future_dated):
+    # Fetched a day ago, so it belongs after today's story and before one from two days ago.
+    future_dated.add_item(_item("old", "f1", "Old story", published=NOW - timedelta(days=2)))
+    since = NOW - timedelta(days=3)
+    expected = ["current", "ahead", "old"]
+    assert _ids(future_dated.recent_items(since=since, limit=50)) == expected
+    assert _ids(future_dated.recent_items(since=since, limit=50, category="AI World")) == expected
+    assert _ids(future_dated.search_items("story", 50)) == expected
+    pool = future_dated.recent_items_for_feed_categories(["AI World"], since=since)
+    assert _ids(pool) == expected
+
+
 def test_a_story_without_a_publish_date_still_sorts_by_when_it_was_fetched(store):
     store.upsert_feeds([Feed(id="f1", url="u1", title="AI", categories=["AI World"])])
     store.add_item(_item("dated", "f1", "Older", published=NOW - timedelta(hours=1)))
     store.add_item(_item("undated", "f1", "No date", published=None))
-    assert _ids(store.recent_items(since=SINCE, limit=50)) == ["undated", "dated"]
+    early = _item("undated early", "f1", "No date, fetched earlier", published=None)
+    store.add_item(early.model_copy(update={"fetched_at": NOW - timedelta(hours=2)}))
+    expected = ["undated", "dated", "undated early"]
+    assert _ids(store.recent_items(since=SINCE, limit=50)) == expected
