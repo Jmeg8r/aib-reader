@@ -10,14 +10,16 @@ linear: ASTGL-234
 ## Design
 Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the exact behavior.
 
-- **A page that is not a feed (E1, E2).** `_is_feed` decides. A page counts as a feed when it has
-  a story with some content, or when it is built as an Atom, RSS or RDF feed.
+- **A page that is not a feed (E1, E2).** `_is_feed` decides, from what feedparser found: a story
+  with a title, link, id or summary, or a feed format together with a title or link for the feed
+  itself. A page with no entries that feedparser calls malformed is refused before that, as it was.
 - **A feed that never finishes (E3).** The request is cancelled after `FEED_DEADLINE_SECONDS`, or
   after the configured read timeout when that is longer.
 
 ## Limits
-- The check is on how the page is built, not on what it says. An error message written as a feed,
-  or as a story, counts as read.
+- An error message written as a feed, or as a story, counts as read. So does other XML that
+  feedparser gives both a feed format and a title or link.
+- A feed with no stories, no title and no link counts as failed. RSS and Atom both require a title.
 - The cancellation waits its turn behind other work in the process. An answer that completes in
   the meantime is kept, because throwing away a good one helps nobody.
 - Feeds wait for each other when there are more than the concurrency setting allows, so a whole
@@ -29,5 +31,7 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
 3. Codex review and forge CI, merge, then update the local checkout the pipeline runs
 
 ## Deviations
-- Codex rounds 1 to 3 each found another page that passed. The rule for one kind of page became a
-  definition of a feed. Both new failures are also logged.
+- Codex rounds 1 to 4 each found another page that passed, and round 4 found a real feed that a
+  second XML parser refused. That parser is gone. The rule asks feedparser alone, for a story or
+  for the feed's own title or link.
+- The new failures are logged with the feed's title or id, never its URL, which can hold a key.
