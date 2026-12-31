@@ -248,3 +248,53 @@ def test_exclude_processed_refuses_an_empty_name(two_items):
 def test_processed_items_are_returned_by_default(two_items):
     two_items.mark_processed(["newer"], consumer="aib-pipeline")
     assert _ids(two_items.recent_items(since=SINCE, limit=50)) == ["newer", "older"]
+
+
+# --- stories dated in the future --------------------------------------------
+
+LATER = NOW + timedelta(days=30)
+
+
+@pytest.fixture
+def future_dated(store):
+    """One story whose feed dates it a month ahead, fetched a day before a current one."""
+    store.upsert_feeds([Feed(id="f1", url="u1", title="AI", categories=["AI World"])])
+    ahead = _item("ahead", "f1", "Story dated ahead", published=LATER)
+    store.add_item(ahead.model_copy(update={"fetched_at": NOW - timedelta(days=1)}))
+    store.add_item(_item("current", "f1", "Story of the day", published=NOW))
+    return store
+
+
+@pytest.mark.parametrize("category", [None, "AI World"])
+def test_a_future_dated_story_does_not_crowd_out_a_current_one(future_dated, category):
+    items = future_dated.recent_items(since=SINCE, limit=1, category=category)
+    assert _ids(items) == ["current"]
+
+
+@pytest.mark.parametrize("category", [None, "AI World"])
+def test_a_future_dated_story_leaves_the_window_like_any_other(future_dated, category):
+    since = NOW - timedelta(hours=12)
+    items = future_dated.recent_items(since=since, limit=50, category=category)
+    assert _ids(items) == ["current"]
+
+
+def test_search_ranks_a_future_dated_story_by_when_it_was_fetched(future_dated):
+    assert _ids(future_dated.search_items("story", 50)) == ["current", "ahead"]
+
+
+def test_duplicate_candidates_rank_a_future_dated_story_by_when_it_was_fetched(future_dated):
+    items = future_dated.recent_items_for_feed_categories(["AI World"], since=SINCE, limit=1)
+    assert _ids(items) == ["current"]
+
+
+def test_duplicate_candidates_drop_a_future_dated_story_fetched_before_the_window(future_dated):
+    since = NOW - timedelta(hours=12)
+    items = future_dated.recent_items_for_feed_categories(["AI World"], since=since)
+    assert _ids(items) == ["current"]
+
+
+def test_a_story_without_a_publish_date_still_sorts_by_when_it_was_fetched(store):
+    store.upsert_feeds([Feed(id="f1", url="u1", title="AI", categories=["AI World"])])
+    store.add_item(_item("dated", "f1", "Older", published=NOW - timedelta(hours=1)))
+    store.add_item(_item("undated", "f1", "No date", published=None))
+    assert _ids(store.recent_items(since=SINCE, limit=50)) == ["undated", "dated"]
