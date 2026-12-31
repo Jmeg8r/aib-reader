@@ -34,4 +34,7 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
 - Codex rounds 1 to 4 each found another page that passed, and round 4 found a real feed that a
   second XML parser refused. That parser is gone. The rule asks feedparser alone, for a story or
   for the feed's own title or link.
-- The new failures are logged with the feed's title or id, never its URL, which can hold a key.
+- The new failures are logged with the feed's id. Its URL can hold a key, and its title can be the
+  URL.
+- Codex round 5: feedparser opened a local file when a server answered with a file's name. It is
+  now given the answer as a stream. An empty Atom feed with only a link to itself counts as read.
