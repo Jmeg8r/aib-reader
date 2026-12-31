@@ -206,6 +206,15 @@ def _has_any(source: feedparser.FeedParserDict, *parts: str) -> bool:
     return any((source.get(part) or "").strip() for part in parts)
 
 
+def _has_own_link(feed: feedparser.FeedParserDict) -> bool:
+    """True if the feed links to itself or its site, even when a later link is blank."""
+    links = feed.get("links")
+    # A feed's own <links> element takes the place of feedparser's list.
+    return isinstance(links, list) and any(
+        link.get("rel") in ("self", "alternate") and _has_any(link, "href") for link in links
+    )
+
+
 def _is_feed(parsed: feedparser.FeedParserDict) -> bool:
     """True if the page holds a story, or describes itself the way a feed does.
 
@@ -215,9 +224,8 @@ def _is_feed(parsed: feedparser.FeedParserDict) -> bool:
     """
     if any(_has_any(entry, "title", "link", "id", "summary") for entry in parsed.entries):
         return True
-    own_links = [link for link in parsed.feed.get("links", []) if link.get("rel") == "self"]
     return bool(parsed.get("version")) and (
-        _has_any(parsed.feed, "title", "link") or any(_has_any(link, "href") for link in own_links)
+        _has_any(parsed.feed, "title", "link") or _has_own_link(parsed.feed)
     )
 
 
