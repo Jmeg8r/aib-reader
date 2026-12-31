@@ -235,6 +235,24 @@ _BLANK_LINK = b'<error><entry><link href=" "/></entry></error>'
 _LINKED_LOGIN = b'<html><head><link rel="alternate" href="/login"/></head><body>x</body></html>'
 _STYLED_LOGIN = b"<html " + _ATOM + b'><head><link rel="stylesheet" href="/a.css"/></head></html>'
 _BLANK_SELF = b'<feed xmlns="http://www.w3.org/2005/Atom"><link rel="self" href=" "/></feed>'
+_TITLED_CHANNEL = b"<channel><title>Support</title></channel>"
+_SELF_LINKED_LOGIN = b'<html><head><link rel="self" href="/login"/></head></html>'
+# Extensions that share a name with a field feedparser fills in itself.
+_ODD_FIELDS = [
+    b'<rss version="2.0"><channel><title>News</title>' + extra + b"</channel></rss>"
+    for extra in (
+        b'<links xmlns="urn:x" count="0"/>', b'<links xmlns="urn:x">two</links>',
+        b'<link xmlns="urn:x" count="0"/>',
+    )
+]
+_ODD_LINKS_ONLY = (
+    b'<rss version="2.0"><channel><links xmlns="urn:x" count="0"/></channel></rss>'
+)
+_TWO_ALTERNATES = (
+    b'<feed xmlns="http://www.w3.org/2005/Atom"><title/>'
+    b'<link rel="alternate" hreflang="en" href="https://example.com/news"/>'
+    b'<link rel="alternate" hreflang="fr" href=""/></feed>'
+)
 _CUT_OFF_RSS = b'<rss version="2.0"><channel><title>News</title>'
 # feedparser opens a file when it is given a name in place of a document.
 _FILE_NAME = str(FIXTURES / "clean.xml").encode()
@@ -262,7 +280,8 @@ _EMPTY_ATOM = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></
     _OTHER_FEED,
     _CATALOG, _BARE_FEED, _RSS_ERROR, _BLANK_ENTRY,
     _RDF_CHANNEL_NAMING_ATOM, _INVENTORY, _NESTED, _BLANK_LINK, _LINKED_LOGIN,
-    _CUT_OFF_RSS, _FILE_NAME, _STYLED_LOGIN, _BLANK_SELF,
+    _CUT_OFF_RSS, _FILE_NAME, _STYLED_LOGIN, _BLANK_SELF, _TITLED_CHANNEL,
+    _SELF_LINKED_LOGIN, _ODD_LINKS_ONLY,
     b"", b"Service unavailable",
 ])
 async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
@@ -281,6 +300,7 @@ async def test_a_page_that_is_not_a_feed_is_a_failed_feed(
 
 @pytest.mark.parametrize("body", [
     _EMPTY_RSS, _EMPTY_ATOM, _EMPTY_ATOM_03, _EMPTY_RDF, _SELF_LINKED_ATOM,
+    _TWO_ALTERNATES, *_ODD_FIELDS,
     b"\n<!-- a note -->" + _EMPTY_RSS, _STYLED + _EMPTY_RSS,
     ('<?xml version="1.0" encoding="utf-16"?>' + _EMPTY_RSS.decode()).encode("utf-16"),
     b'<?xml version="1.0" encoding="shift_jis"?>' + _EMPTY_RSS,
@@ -350,7 +370,7 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
     )
     started = time.monotonic()
     batch = fetcher.fetch_many([
-        Feed(id="slow", url="https://slow.example.com/rss"),
+        Feed(id="slow", url="https://slow.example.com/rss?key=SECRET", title="https://SECRET/"),
         Feed(id="good", url="https://good.example.com/rss"),
     ])
     results = {r.feed_id: r for r in await asyncio.wait_for(batch, 5)}
@@ -358,6 +378,7 @@ async def test_a_feed_that_never_finishes_is_stopped_and_the_others_are_read(
     assert results["slow"].ok is False
     assert "within 0.3 seconds" in results["slow"].error
     assert "feed slow: " in caplog.text
+    assert "SECRET" not in caplog.text
     assert events == ["slow closed", "good asked"]
     assert (results["good"].ok, len(results["good"].items)) == (True, 2)
     assert delays == [0.3, 0.3]
@@ -386,6 +407,28 @@ def test_a_feed_gets_a_minute_or_its_longer_read_timeout() -> None:
     assert (_limit(20.0), _limit(90.0)) == (60, 90)
 
 
+async def test_a_late_answer_is_kept_when_it_beats_the_cancellation(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        time.sleep(0.1)  # keeps the event loop busy past the limit, so nothing can be cancelled
+        return httpx.Response(200, content=_EMPTY_RSS)
+
+    monkeypatch.setattr("aib_reader.fetcher.FEED_DEADLINE_SECONDS", 0.05)
+    fetcher = HttpxFetcher(
+        user_agent="test/1.0", timeout=0.05, concurrency=1, transport=httpx.MockTransport(handler)
+    )
+    assert (await fetcher.fetch_feed(Feed(id="f", url="https://example.com/rss"))).ok
+
+
+async def test_one_story_is_enough_among_blank_entries() -> None:
+    body = b"<channel><item/><item><title>News</title></item></channel>"
+    result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
+        Feed(id="f", url="https://example.com/rss")
+    )
+    assert result.ok, result.error
+
+
 @pytest.mark.parametrize("end", [b"</channel>", b""])  # without it, the XML is malformed
 @pytest.mark.parametrize(("story", "field", "value"), [
     (b"<title>A</title>", "title", "A"),
@@ -402,3 +445,16 @@ async def test_stories_are_kept_when_the_page_names_no_format(
         Feed(id="f", url="https://example.com/rss")
     )
     assert (result.ok, [getattr(i, field) for i in result.items]) == (True, [value])
+
+
+async def test_a_field_that_is_not_text_costs_one_field_not_the_feed() -> None:
+    body = (
+        b'<rss version="2.0"><channel><title>News</title><item><title>A</title>'
+        b'<summary xmlns="urn:x" count="0"/></item><item><title>B</title></item></channel></rss>'
+    )
+    result = await _fetcher(lambda r: httpx.Response(200, content=body)).fetch_feed(
+        Feed(id="f", url="https://example.com/rss")
+    )
+    assert (result.ok, [(i.title, i.summary) for i in result.items]) == (
+        True, [("A", None), ("B", None)]
+    )
