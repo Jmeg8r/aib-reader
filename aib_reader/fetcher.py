@@ -202,16 +202,22 @@ FEED_DEADLINE_SECONDS = 60.0
 
 
 def _has_any(source: feedparser.FeedParserDict, *parts: str) -> bool:
-    """True if one of these fields holds text, read the way _entry_to_item reads it."""
-    return any((source.get(part) or "").strip() for part in parts)
+    """True if one of these fields holds text. A feed's own element can put something else there."""
+    values = (source.get(part) for part in parts)
+    return any(isinstance(value, str) and value.strip() for value in values)
 
 
 def _has_own_link(feed: feedparser.FeedParserDict) -> bool:
-    """True if the feed links to itself or its site, even when a later link is blank."""
-    links = feed.get("links")
-    # A feed's own <links> element takes the place of feedparser's list.
-    return isinstance(links, list) and any(
-        link.get("rel") in ("self", "alternate") and _has_any(link, "href") for link in links
+    """True if the feed links to itself or its site, even when a later link is blank.
+
+    feedparser lists the links, unless the feed has a <links> element. Then it can leave the
+    one link in the singular field.
+    """
+    listed = feed.get("links")
+    links = [feed.get("link"), *(listed if isinstance(listed, list) else [])]
+    return any(
+        isinstance(link, dict) and link.get("rel") in ("self", "alternate") and _has_any(link, "href")
+        for link in links
     )
 
 
@@ -220,12 +226,12 @@ def _is_feed(parsed: feedparser.FeedParserDict) -> bool:
 
     WHY not the format feedparser names, alone: it names one for a login page that only
     mentions the Atom namespace, and for other XML whose elements are called rss or feed. A
-    title or a link for the feed itself is what such pages usually lack.
+    title, link or id for the feed itself is what such pages usually lack.
     """
     if any(_has_any(entry, "title", "link", "id", "summary") for entry in parsed.entries):
         return True
     return bool(parsed.get("version")) and (
-        _has_any(parsed.feed, "title", "link") or _has_own_link(parsed.feed)
+        _has_any(parsed.feed, "title", "link", "id") or _has_own_link(parsed.feed)
     )
 
 
@@ -355,7 +361,7 @@ class HttpxFetcher:
                         # WHY a catch-all here: one feed must never abort the
                         # batch. Logged with its traceback, then reported as a
                         # failed feed so it shows up in `doctor`.
-                        log.exception("unexpected error fetching feed %s", feed.url)
+                        log.exception("unexpected error fetching feed %s", feed.id)
                         return FetchResult(
                             feed_id=feed.id, ok=False, error=f"{type(exc).__name__}: {exc}"
                         )
