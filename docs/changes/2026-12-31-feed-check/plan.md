@@ -49,3 +49,8 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
 - Codex round 8, the last of the budget: a `<links>` element in one story made the whole feed fail,
   as it did before this change. The stories are now kept, though that one can lose its link inside
   feedparser. James allowed a ninth round for this on 2026-12-31.
+- Codex round 9 found the same loss inside a story: a blank link after a good one emptied
+  feedparser's link, so a feed of such stories was refused. One lookup, `_link`, now serves the
+  feed check and the story: feedparser's link, or the last address in its list that leads to the
+  page. A test runs six kinds of link in every order of up to three. James allowed a tenth
+  round on 2026-12-31.
