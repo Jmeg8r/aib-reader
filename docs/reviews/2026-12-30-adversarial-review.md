@@ -48,13 +48,14 @@ This document describes `main` at `c232d7b`. Since then:
   for finding 1 added tests for unrelated titles that a subset match wrongly joined, and
   the fix for finding 2 added tests for entries that share a link.
 - **Finding 1 is fixed for new items** (Linear ASTGL-224), and **finding 3's missing read
-  option is built** (forge PR 14, Linear ASTGL-219). Each finding's own section has the
+  option is built** (forge PR 14, Linear ASTGL-219). **Finding 5's option for late arrivals
+  is built** too (Linear ASTGL-229). Each finding's own section has the
   details.
 - **Finding 2 is fixed for entries listed together in one fetch** (Linear ASTGL-226). Its
   section says what can still be missed.
 - **Finding 19 is partly closed.** The fix for finding 2 stores each feed's items in one
   transaction, so a poll no longer commits once per item. The rest of finding 19 stands.
-- **Everything else stands.** Findings 5 and 7 to 18 are not fixed, and
+- **Everything else stands.** Findings 7 to 18 are not fixed, and
   `aib-reader doctor` still exits 1 with dead feeds.
 
 ## Status at review time
@@ -196,6 +197,10 @@ since my last run", which is what a daily consumer needs.
 
 Fix direction: filter on `fetched_at` for the cron's query, or add a
 `since_fetched` option. Decide together with finding 3.
+
+**Built** in `docs/changes/2026-12-31-since-fetched/`, as `since_fetched`. James chose it over
+changing `since`, which still goes by publish date, so a caller sees late stories only when it
+asks for them.
 
 ## Findings that give wrong behaviour without losing data
 

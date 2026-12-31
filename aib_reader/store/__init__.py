@@ -36,12 +36,17 @@ class Store(Protocol):
     def recent_items(
         self,
         *,
-        since: datetime,
+        since: datetime | None,
         limit: int,
         category: str | None = None,
         exclude_processed_by: str | None = None,
+        since_fetched: datetime | None = None,
     ) -> list[Item]:
         """Newest-first, deduped (survivors only), filtered by time + category.
+
+        ``since`` is the earliest publish date, or fetch date when an item has no publish
+        date or a later one. ``since_fetched`` is the earliest date of the fetch that
+        stored an item. Each that is set applies; None sets no limit.
 
         ``exclude_processed_by`` names a consumer whose processed items are left
         out before ``limit`` applies. None returns processed items too, and an

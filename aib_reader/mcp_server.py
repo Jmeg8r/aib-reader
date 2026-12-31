@@ -25,12 +25,12 @@ log = get_logger(__name__)
 
 mcp = FastMCP("aib-reader")
 
-# WHAT: an optional consumer name that keeps the exact text it is sent.
+# WHAT: an optional text argument that keeps the exact text it is sent.
 # WHY: the SDK parses text sent to any argument not typed plain ``str`` as JSON, so a
 # consumer named "null" would arrive as None and lose its filter without a word. Typed
 # as ``str``, the text is left alone; the validator still accepts a real JSON null,
 # which clients send for unset options, and the schema says so.
-OptionalConsumer = Annotated[
+OptionalText = Annotated[
     str,
     WrapValidator(lambda value, handler: None if value is None else handler(value)),
     WithJsonSchema({"anyOf": [{"type": "string"}, {"type": "null"}]}),
@@ -47,18 +47,23 @@ def list_feeds() -> list[dict]:
 @mcp.tool()
 def recent_items(
     limit: int = 100,
-    since: str = "24h",
+    since: OptionalText = None,
     category: str | None = None,
-    exclude_processed_by: OptionalConsumer = None,
+    exclude_processed_by: OptionalText = None,
+    since_fetched: OptionalText = None,
 ) -> list[dict]:
-    """Newest-first, dedupped recent items. ``since`` = '24h'/'7d'/'2w' or ISO-8601.
+    """Newest-first, dedupped recent items. ``since`` (by publish date) and
+    ``since_fetched`` (by the fetch that stored the item, however old it is) =
+    '24h'/'7d'/'2w' or a timestamp like '2026-06-01T12:00:00Z'. Given both,
+    both apply; given neither, ``since`` is '24h'.
     ``exclude_processed_by`` leaves out items that consumer has marked processed."""
     log.info(
-        "mcp:recent_items since=%s limit=%s category=%s exclude_processed_by=%s",
-        since, limit, category, exclude_processed_by,
+        "mcp:recent_items since=%s since_fetched=%s limit=%s category=%s exclude_processed_by=%s",
+        since, since_fetched, limit, category, exclude_processed_by,
     )
     items = api.fetch_recent_items(
-        since=since, limit=limit, category=category, exclude_processed_by=exclude_processed_by
+        since=since, limit=limit, category=category,
+        exclude_processed_by=exclude_processed_by, since_fetched=since_fetched,
     )
     return [i.model_dump(mode="json") for i in items]
 

@@ -447,17 +447,25 @@ class SqliteStore:
     def recent_items(
         self,
         *,
-        since: datetime,
+        since: datetime | None,
         limit: int,
         category: str | None = None,
         exclude_processed_by: str | None = None,
+        since_fetched: datetime | None = None,
     ) -> list[Item]:
         # Refused here so every caller gets it: a blank setting would otherwise match no
         # consumer and return processed items without a word.
         if exclude_processed_by is not None and not exclude_processed_by:
             raise ValueError("`exclude_processed_by` must be a non-empty consumer name or None")
         conn = self.connect()
-        params: list = [_iso(since)]
+        params: list = []
+        window = ""
+        if since is not None:
+            window += f" AND {_ITEM_TIME} >= ?"
+            params.append(_iso(since))
+        if since_fetched is not None:
+            window += " AND items.fetched_at >= ?"
+            params.append(_iso(since_fetched))
         # WHY in the query and not on its result: LIMIT must count only the rows the
         # consumer will get, or a page of processed items could hide every new one.
         unprocessed = ""
@@ -472,8 +480,7 @@ class SqliteStore:
                 SELECT DISTINCT items.* FROM items
                 JOIN feed_categories ON feed_categories.feed_id = items.feed_id
                 JOIN categories ON categories.id = feed_categories.category_id
-                WHERE {_SURVIVOR_PREDICATE}
-                  AND {_ITEM_TIME} >= ?
+                WHERE {_SURVIVOR_PREDICATE}{window}
                   AND categories.name = ?{unprocessed}
                 ORDER BY {_ITEM_TIME} DESC
                 LIMIT ?
@@ -482,8 +489,7 @@ class SqliteStore:
         else:
             sql = f"""
                 SELECT items.* FROM items
-                WHERE {_SURVIVOR_PREDICATE}
-                  AND {_ITEM_TIME} >= ?{unprocessed}
+                WHERE {_SURVIVOR_PREDICATE}{window}{unprocessed}
                 ORDER BY {_ITEM_TIME} DESC
                 LIMIT ?
             """

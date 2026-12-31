@@ -1,8 +1,7 @@
 """Tests for the MCP server wrapper.
 
-This is the ONE test module that imports the `mcp` SDK — mirroring how
-`mcp_server.py` is the only library module that does. Verifies the 7 tools are
-registered and each delegates 1:1 to `aib_reader.api`, returning JSON-safe shapes
+`mcp_server.py` is the only library module that imports the `mcp` SDK. Verifies the 7
+tools are registered and each delegates 1:1 to `aib_reader.api`, returning JSON-safe shapes
 (plain dict/list/int/bool — never pydantic or dataclass objects leaking over the
 wire)."""
 
@@ -45,18 +44,20 @@ def test_list_feeds_delegates_and_returns_json(monkeypatch):
 def test_recent_items_reorders_args_to_library(monkeypatch):
     captured = {}
 
-    # library signature: (since, limit, category, exclude_processed_by)
-    def fake(since, limit, category, exclude_processed_by):
+    # library signature: (since, limit, category, exclude_processed_by, since_fetched)
+    def fake(since, limit, category, exclude_processed_by, since_fetched):
         captured.update(
-            since=since, limit=limit, category=category, exclude_processed_by=exclude_processed_by
+            since=since, limit=limit, category=category,
+            exclude_processed_by=exclude_processed_by, since_fetched=since_fetched,
         )
         return [Item(id="i1", feed_id="f1", title="x")]
 
     monkeypatch.setattr(mcp_server.api, "fetch_recent_items", fake)
-    # MCP signature is (limit, since, category, exclude_processed_by) — the intentional ergonomic reorder.
+    # MCP signature is (limit, since, category, ...) — the intentional ergonomic reorder.
     out = mcp_server.recent_items(limit=10, since="7d", category="AI World")
     assert captured == {
-        "since": "7d", "limit": 10, "category": "AI World", "exclude_processed_by": None
+        "since": "7d", "limit": 10, "category": "AI World", "exclude_processed_by": None,
+        "since_fetched": None,
     }
     assert isinstance(out, list) and isinstance(out[0], dict) and out[0]["id"] == "i1"
 
