@@ -40,7 +40,7 @@ Measured on 2026-12-30 by fetching all 296 active feeds once and comparing with 
 read-only. 205 answered, with 7,149 entries. Two feeds lose entries, 46 in that fetch:
 - **Google Cloud release notes:** 30 entries, one page. The store holds one item from this feed,
   dated 2 June 2026. None of the 30 current entries is stored.
-- **The Peter Attia Drive:** 16 episodes that share a page with another episode, such as
+- **A podcast feed:** 16 episodes that share a page with another episode, such as
   rebroadcasts.
 
 The 91 feeds that did not answer could not be measured.
