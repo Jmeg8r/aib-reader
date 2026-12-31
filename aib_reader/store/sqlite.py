@@ -255,28 +255,28 @@ class SqliteStore:
         first, so the repoint never reads its own partial writes.
         """
         conn = self.connect()
-        # Impacted duplicates: rows in OTHER feeds whose survivor lives in this feed.
-        impacted = conn.execute(
-            """
-            SELECT id, canonical_item_id FROM items
-            WHERE feed_id != ?
-              AND canonical_item_id IN (SELECT id FROM items WHERE feed_id = ?)
-            """,
-            (feed_id, feed_id),
-        ).fetchall()
-        # Group by dying survivor; elect the min-id member as the cluster's new
-        # survivor and repoint every member (incl. itself) to it.
-        clusters: dict[str, list[str]] = {}
-        for row in impacted:
-            clusters.setdefault(row["canonical_item_id"], []).append(row["id"])
-        for member_ids in clusters.values():
-            replacement = min(member_ids)
-            conn.executemany(
-                "UPDATE items SET canonical_item_id = ? WHERE id = ?",
-                [(replacement, item_id) for item_id in member_ids],
-            )
-        conn.execute("DELETE FROM feeds WHERE id = ?", (feed_id,))
-        self._commit_unless_in_batch()
+        with self.item_batch():  # no item may gain a survivor in this feed after the read
+            # Impacted duplicates: rows in OTHER feeds whose survivor lives in this feed.
+            impacted = conn.execute(
+                """
+                SELECT id, canonical_item_id FROM items
+                WHERE feed_id != ?
+                  AND canonical_item_id IN (SELECT id FROM items WHERE feed_id = ?)
+                """,
+                (feed_id, feed_id),
+            ).fetchall()
+            # Group by dying survivor; elect the min-id member as the cluster's new
+            # survivor and repoint every member (incl. itself) to it.
+            clusters: dict[str, list[str]] = {}
+            for row in impacted:
+                clusters.setdefault(row["canonical_item_id"], []).append(row["id"])
+            for member_ids in clusters.values():
+                replacement = min(member_ids)
+                conn.executemany(
+                    "UPDATE items SET canonical_item_id = ? WHERE id = ?",
+                    [(replacement, item_id) for item_id in member_ids],
+                )
+            conn.execute("DELETE FROM feeds WHERE id = ?", (feed_id,))
         log.info("delete_feed: hard-deleted feed %s (items cascade-deleted)", feed_id)
 
     def record_fetch_success(
@@ -342,7 +342,10 @@ class SqliteStore:
         """Run the block as one write transaction. No other connection can write until it
         ends or see its changes before then, and an exception undoes them all. The store's
         other write methods leave the commit to the batch; ``init_schema`` does not, so do
-        not call it inside one."""
+        not call it inside one. A batch opened inside another is part of the outer one."""
+        if self._in_batch:
+            yield
+            return
         conn = self.connect()
         conn.execute("BEGIN IMMEDIATE")
         self._in_batch = True

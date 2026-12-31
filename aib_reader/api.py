@@ -99,7 +99,10 @@ def _already_stored(store: SqliteStore, item: Item) -> bool:
         own_guids = [guid for feed_id, guid in stored if feed_id == item.feed_id]
         if own_guids and item.guid not in own_guids:
             stored_guid = next((guid for guid in own_guids if guid), None)
-            log.info("dedup: skipped %r (guid %r), its link is stored with guid %r", item.title, item.guid, stored_guid)
+            log.info(
+                "dedup: skipped %r (guid %r), its link is stored %s",
+                item.title, item.guid, f"with guid {stored_guid!r}" if stored_guid else "without a guid",
+            )
         else:
             log.debug("dedup: %r is stored already, by its link", item.title)
         return True
