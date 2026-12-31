@@ -220,8 +220,9 @@ def fetch_recent_items(
     item has no publish date or a later one. ``since_fetched`` goes by the fetch
     that stored the item, so it also returns a story published before the window. Given
     both, an item must pass both. Given neither, ``since`` is ``"24h"``.
-    Each accepts a duration suffix (``"24h"`` / ``"7d"`` / ``"2w"``) or an ISO-8601
-    timestamp; invalid input raises ``ValueError``. ``category`` is an exact match when
+    Each accepts a duration suffix (``"24h"`` / ``"7d"`` / ``"2w"``) or a timestamp:
+    ISO-8601 for ``since``, and a date like ``"2026-06-01"`` with an optional time like
+    ``"T12:00:00Z"`` for ``since_fetched``. Invalid input raises ``ValueError``. ``category`` is an exact match when
     provided.
 
     ``exclude_processed_by`` names a consumer: items it has passed to
@@ -237,7 +238,7 @@ def fetch_recent_items(
     cutoff = None if since is None else _time.parse_since(since, now=now)
     fetched_cutoff = (
         None if since_fetched is None
-        else _time.parse_since(since_fetched, now=now, name="since_fetched", strict=True)
+        else _time.parse_since_fetched(since_fetched, now=now)
     )
     log.debug(
         "fetch_recent_items since=%s (cutoff=%s) since_fetched=%s (cutoff=%s) limit=%s "
