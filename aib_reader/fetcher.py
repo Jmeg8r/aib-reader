@@ -194,6 +194,11 @@ def _separate_shared_links(items: list[Item]) -> None:
             it.id = shared_link_item_id(it.canonical_url, it.guid)
 
 
+# The longest one feed may take from request to last byte. The configured timeout is for each
+# read, so a feed that keeps sending a little never reaches it.
+FEED_DEADLINE_SECONDS = 60.0
+
+
 class HttpxFetcher:
     """Bounded-async httpx fetcher with conditional GET and per-feed isolation."""
 
@@ -208,6 +213,7 @@ class HttpxFetcher:
         self.user_agent = user_agent
         self.timeout = timeout
         self.concurrency = concurrency
+        self.deadline = max(FEED_DEADLINE_SECONDS, timeout)
         # WHY: tests inject an httpx.MockTransport so unit tests never hit the network.
         self.transport = transport
 
@@ -241,7 +247,13 @@ class HttpxFetcher:
             log.info("normalized feed url %s -> %s", feed.url, request_url)
 
         try:
-            resp = await client.get(request_url, headers=headers)
+            async with asyncio.timeout(self.deadline):
+                resp = await client.get(request_url, headers=headers)
+        except TimeoutError:
+            return FetchResult(
+                feed_id=feed.id, ok=False,
+                error=f"no complete answer within {self.deadline:g} seconds",
+            )
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             # WHY the two extra types: a malformed feed URL raises httpx.InvalidURL
             # or ValueError before any request is sent, and neither is an
@@ -281,6 +293,12 @@ class HttpxFetcher:
             reason = getattr(parsed, "bozo_exception", "malformed feed")
             return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
                                error=f"unparseable: {reason}")
+
+        # A login or error page parses without complaint. It names no feed format and has no
+        # entries, while a real feed with nothing new still names its format.
+        if not parsed.entries and not parsed.get("version"):
+            return FetchResult(feed_id=feed.id, ok=False, status=resp.status_code,
+                               error="the page is not a feed")
 
         items = [_entry_to_item(e, feed, fetched_at) for e in parsed.entries]
         _separate_shared_links(items)
