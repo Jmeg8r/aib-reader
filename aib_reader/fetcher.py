@@ -179,7 +179,8 @@ def _entry_to_item(entry: feedparser.FeedParserDict, feed: Feed, fetched_at: dat
 
 def _separate_shared_links(items: list[Item]) -> None:
     """Give each entry its own id (``shared_link_item_id``) when entries of this fetch have
-    the same canonical link and different guids. Every other entry keeps its id.
+    the same canonical link and different guids. Every other entry keeps its id, and so
+    does an entry with no guid.
 
     WHY only within one fetch: some feeds change the guid when they revise a story, so a
     new guid on a link stored earlier may be the same story. Entries listed side by side

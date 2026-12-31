@@ -18,7 +18,7 @@ from datetime import timedelta
 from aib_reader._logging import get_logger
 from aib_reader._time import now_utc, to_utc
 from aib_reader.config import Config, load_config
-from aib_reader.dedup import is_same_story, is_same_title
+from aib_reader.dedup import is_same_story, is_same_title, shared_link_item_id
 from aib_reader.fetcher import FetchResult, HttpxFetcher
 from aib_reader.models import Feed, Item
 from aib_reader.store.sqlite import SqliteStore
@@ -83,8 +83,33 @@ def _is_repeat(item: Item, earlier: Item) -> bool:
     return gap <= timedelta(hours=_SAME_FEED_REPEAT_HOURS)
 
 
+def _already_stored(store: SqliteStore, item: Item) -> bool:
+    """True when ``item`` must not be stored: it is stored already, or its link is and
+    nothing shows that this is another entry.
+
+    The same link and guid is the same entry, in any feed and whichever id it was given.
+    An entry with a ``shared_link_item_id`` was listed beside others with its link, so only
+    that match counts. Any other entry is one item with whatever is stored for its link."""
+    stored = store.entries_with_link(item.canonical_url) if item.canonical_url else []
+    if item.guid and any(guid == item.guid for _, guid in stored):
+        log.debug("dedup: %r (guid %r) is stored already", item.title, item.guid)
+        return True
+    shared = bool(item.canonical_url and item.guid) and item.id == shared_link_item_id(item.canonical_url, item.guid)
+    if stored and not shared:
+        own_guids = [guid for feed_id, guid in stored if feed_id == item.feed_id]
+        if own_guids and item.guid not in own_guids:
+            log.info("dedup: skipped %r (guid %r), its link is stored with guid %r", item.title, item.guid, own_guids[0])
+        else:
+            log.debug("dedup: %r is stored already, by its link", item.title)
+        return True
+    if store.item_exists(item.id):
+        log.debug("dedup: %r (%s) is stored already", item.title, item.id)
+        return True
+    return False
+
+
 def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
-    """Insert items, applying exact (id-collision) and title (``_is_repeat``) dedup.
+    """Insert items, applying exact (``_already_stored``) and title (``_is_repeat``) dedup.
     Returns the count of genuinely new survivor rows.
 
     Titles are compared with a pool of survivors, and the first match wins. The pool starts
@@ -96,17 +121,13 @@ def _store_with_dedup(store: SqliteStore, feed: Feed, items: list[Item]) -> int:
     since = now_utc() - timedelta(days=_FUZZY_WINDOW_DAYS)
     candidates = store.recent_items_for_feed_categories(feed.categories, since=since)
     for item in items:
-        if item.canonical_url and item.guid and store.entry_exists(item.feed_id, item.canonical_url, item.guid):
-            continue  # stored already, whichever id it was given
-        stored = store.stored_entry(item.id)
-        if stored is not None:
-            stored_feed, stored_guid = stored
-            if stored_feed == item.feed_id and stored_guid != item.guid:
-                log.info("dedup: skipped %r (guid %r), its link is stored with guid %r",
-                         item.title, item.guid, stored_guid)
-            continue  # exact duplicate (same canonical_url/guid/content)
+        if _already_stored(store, item):
+            continue
         survivor = next((c for c in candidates if _is_repeat(item, c)), None)
-        store.add_item(item)
+        with store.write_lock():
+            if _already_stored(store, item):  # another poll stored it since the check above
+                continue
+            store.add_item(item)
         if survivor is not None:
             store.assign_survivor(item.id, survivor.id)
             log.info(

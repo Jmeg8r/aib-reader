@@ -14,6 +14,8 @@ survivor and are excluded from every query, so consumers only ever see (and
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -365,18 +367,26 @@ class SqliteStore:
         conn.commit()
         return item.id
 
-    def stored_entry(self, item_id: str) -> tuple[str, str | None] | None:
-        """The feed id and guid stored under ``item_id``, or None when it is not stored."""
-        row = self.connect().execute("SELECT feed_id, guid FROM items WHERE id = ?", (item_id,)).fetchone()
-        return None if row is None else (row[0], row[1])
+    @contextmanager
+    def write_lock(self) -> Iterator[None]:
+        """Keep other connections from writing between a check and the insert that relies on
+        it. ``add_item`` commits, which releases the lock; leaving the block releases it too."""
+        conn = self.connect()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        finally:
+            if conn.in_transaction:
+                conn.rollback()
 
-    def entry_exists(self, feed_id: str, canonical_url: str, guid: str) -> bool:
-        """True when this feed's entry is stored, under whichever id it was given."""
-        row = self.connect().execute(
-            "SELECT 1 FROM items WHERE feed_id = ? AND guid = ? AND canonical_url = ?",
-            (feed_id, guid, canonical_url),
-        ).fetchone()
-        return row is not None
+    def item_exists(self, item_id: str) -> bool:
+        conn = self.connect()
+        return conn.execute("SELECT 1 FROM items WHERE id = ?", (item_id,)).fetchone() is not None
+
+    def entries_with_link(self, canonical_url: str) -> list[tuple[str, str | None]]:
+        """The feed id and guid of every stored item with this canonical link."""
+        rows = self.connect().execute("SELECT feed_id, guid FROM items WHERE canonical_url = ?", (canonical_url,))
+        return [(r["feed_id"], r["guid"]) for r in rows]
 
     def assign_survivor(self, dup_id: str, survivor_id: str) -> None:
         """Point a fuzzy-duplicate row at its survivor, removing it from queries."""
