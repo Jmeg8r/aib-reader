@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -32,12 +33,17 @@ def seeded(tmp_path, monkeypatch):
     store = SqliteStore(db)
     store.init_schema()
     store.upsert_feeds([Feed(id="f1", url="https://e.com/rss", categories=["AI World"])])
+    store.close()
     for item_id, (published, fetched) in STORIES.items():
-        store.add_item(Item(
-            id=item_id, feed_id="f1", title=item_id,
-            published_at=NOW - timedelta(hours=published),
-            fetched_at=NOW - timedelta(hours=fetched),
-        ))
+        _add(db, item_id, NOW - timedelta(hours=published), NOW - timedelta(hours=fetched))
+    return db
+
+
+def _add(db, item_id, published, fetched):
+    store = SqliteStore(db)
+    store.add_item(Item(
+        id=item_id, feed_id="f1", title=item_id, published_at=published, fetched_at=fetched
+    ))
     store.close()
 
 
@@ -73,10 +79,34 @@ def test_since_fetched_leaves_out_processed_items_before_the_limit(seeded, categ
     assert _ids(items) == ["late"]
 
 
-@pytest.mark.parametrize("bad", ["", "banana"])
+# The last three are well formed but too large, or too early once converted to UTC.
+BAD_WINDOWS = [
+    "",
+    "banana",
+    "999999d",
+    pytest.param("9" * 5000 + "d", id="5000-digits"),
+    "0001-01-01T00:00:00+01:00",
+]
+
+
+@pytest.mark.parametrize("bad", BAD_WINDOWS)
 def test_invalid_since_fetched_is_refused_by_name(seeded, bad):
     with pytest.raises(ValueError, match="`since_fetched`"):
         fetch_recent_items(since_fetched=bad)
+
+
+@pytest.mark.parametrize("bad", BAD_WINDOWS)
+def test_invalid_since_is_refused_by_name(seeded, bad):
+    with pytest.raises(ValueError, match="`since`"):
+        fetch_recent_items(since=bad)
+
+
+def test_both_windows_are_measured_from_one_moment(seeded, monkeypatch):
+    # The clock moves on between reads. An item on the edge of both windows must pass both.
+    _add(seeded, "edge", published=NOW - timedelta(hours=24), fetched=NOW - timedelta(hours=24))
+    ticks = (NOW + timedelta(microseconds=n) for n in itertools.count())
+    monkeypatch.setattr(_time, "now_utc", lambda: next(ticks))
+    assert "edge" in _ids(fetch_recent_items(since="24h", since_fetched="24h"))
 
 
 def test_query_model_carries_since_fetched(seeded):
@@ -113,5 +143,8 @@ def test_since_alone_still_goes_by_publish_date(seeded, category):
 
 
 def test_no_window_still_means_the_last_24_hours_by_publish_date(seeded):
-    assert _ids(fetch_recent_items()) == ["fresh"]
-    assert _ids(fetch_recent_items(**RecentItemsQuery().model_dump())) == ["fresh"]
+    day_ago = NOW - timedelta(hours=24)
+    _add(seeded, "at-24h", published=day_ago, fetched=NOW)
+    _add(seeded, "past-24h", published=day_ago - timedelta(microseconds=1), fetched=NOW)
+    assert _ids(fetch_recent_items()) == ["fresh", "at-24h"]
+    assert _ids(fetch_recent_items(**RecentItemsQuery().model_dump())) == ["fresh", "at-24h"]
