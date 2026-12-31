@@ -20,8 +20,8 @@ linear: ASTGL-226
 4. `fetcher.py`: after a feed is parsed, entries that share a link in that fetch and have different
    guids get that id. All others keep the id they get today.
 5. `sqlite.py` and `api.py`: before storing, look at every row with the entry's link
-   (`api._already_stored` holds the rule). Check again under SQLite's writer lock right before the
-   insert, so two polls at once cannot store one entry under both ids.
+   (`api._already_stored` holds the rule). Each feed's items are checked and stored in one write
+   transaction, so two polls at once cannot store one entry under both ids or both show a repeat.
 6. `api.py`: log an entry skipped because its feed has the link under another guid.
 7. Replay on a copy of the live store and compare with the intent.
 8. Run every row of `evals.md`. Push, open a forge pull request, Codex review, merge.
@@ -37,8 +37,9 @@ linear: ASTGL-226
 - **A revised guid listed beside other entries of its page** is stored as a new entry.
 - **An entry with no guid on a shared link** is judged by the link alone, so it is stored only if
   nothing on that link is stored yet.
-- **The first poll adds older entries too,** such as podcast episodes from past years. Their dates
-  keep them out of queries for recent items.
+- **Missing entries arrive with the next full response,** not always the next poll: a feed that
+  answers 304 (not modified) sends no entries. They include older ones, such as podcast episodes
+  from past years, whose dates keep them out of queries for recent items.
 - **The skip log is noisy for feeds that revise guids:** about 15 lines a poll in the measured fetch.
 
 ## Agent pattern

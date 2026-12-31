@@ -56,8 +56,9 @@ The 91 feeds that did not answer could not be measured.
   says so.
 
 ## Affected users and systems
-`aib-pipeline` and the MCP consumers will see the entries they were missing. The first poll after
-the change adds the ones still in the two feeds.
+`aib-pipeline` and the MCP consumers will see the entries they were missing. The ones still
+in the two feeds are added the next time each feed sends its entries in full. A feed that answers
+304 (not modified) sends none.
 
 ## Constraints
 - No schema change, no change to a public function's arguments, no `mcp` import in the

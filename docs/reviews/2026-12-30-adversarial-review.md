@@ -132,7 +132,7 @@ URL for cross-feed matching only.
 
 **Fixed for entries listed together** in `docs/changes/2026-12-30-shared-link-entries/`. The
 rule built there differs from the direction above: only entries of one fetch that share a
-link and have different guids get an id that includes the guid. In one fetch of the live
+link and have different guids get an id made from both. In one fetch of the live
 feeds, keying every item on feed and guid would have stored 502 entries where 46 were
 missing. An entry that is alone on its link in a fetch is still skipped when that link is
 stored, since it may be a revised story. The skip is now logged when its own feed stored the
