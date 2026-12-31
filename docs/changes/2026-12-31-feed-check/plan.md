@@ -10,13 +10,14 @@ linear: ASTGL-234
 ## Design
 Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the exact behavior.
 
-- **A page that is not a feed (E1, E2).** When feedparser finds no entries, the page counts as a
-  feed only if feedparser names a format and the outermost element is `rss`, `feed` or `RDF`.
+- **A page that is not a feed (E1, E2).** `_is_feed` decides. A page counts as a feed when it has
+  a story with some content, or when it is built as an Atom, RSS or RDF feed.
 - **A feed that never finishes (E3).** The request is cancelled after `FEED_DEADLINE_SECONDS`, or
   after the configured read timeout when that is longer.
 
 ## Limits
-- A page that is a valid feed of something else still counts as read.
+- The check is on how the page is built, not on what it says. An error message written as a feed,
+  or as a story, counts as read.
 - The cancellation waits its turn behind other work in the process. An answer that completes in
   the meantime is kept, because throwing away a good one helps nobody.
 - Feeds wait for each other when there are more than the concurrency setting allows, so a whole
@@ -28,5 +29,5 @@ Both changes are in `aib_reader/fetcher.py`. The eval rows in brackets test the 
 3. Codex review and forge CI, merge, then update the local checkout the pipeline runs
 
 ## Deviations
-- Codex round 1: a login page that only mentions the Atom namespace has a feed format, so the rule
-  looks at the outermost element as well. Both new failures are now logged.
+- Codex rounds 1 to 3 each found another page that passed. The rule for one kind of page became a
+  definition of a feed. Both new failures are also logged.
